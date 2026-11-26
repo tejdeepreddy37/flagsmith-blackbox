@@ -69,7 +69,8 @@ Your application uses the **real official Flagsmith SDK** to evaluate the frozen
 ### 1. Installation & Build
 
 ```bash
-cd /Users/ptejdeepreddy/.gemini/antigravity/scratch/blackbox
+git clone https://github.com/flagsmith-blackbox/blackbox.git
+cd blackbox
 npm install
 npm run build
 ```
@@ -130,18 +131,26 @@ Lists all locally stored snapshots with ID, mode, flag count, and cryptographic 
 node dist/cli/index.js snapshots
 ```
 
-### `blackbox inspect <snapshot-id>`
-Inspects a snapshot in detail, displaying metadata, verified SHA-256 checksum, sanitized traits, and an evaluated feature flags table.
+### `blackbox inspect <snapshot-id or file-path>`
+Inspects a snapshot in detail, displaying metadata, verified SHA-256 checksum, sanitized traits, and an evaluated feature flags table. Supports both snapshot IDs and direct file paths:
 
 ```bash
+# Inspect by ID from local store:
 node dist/cli/index.js inspect snap_20261126_095943
+
+# Or inspect a portable committed snapshot file directly:
+node dist/cli/index.js inspect examples/snapshots/example-incident.json
 ```
 
-### `blackbox replay <snapshot-id>`
-Starts the local replay server serving the frozen snapshot state to any official Flagsmith SDK:
+### `blackbox replay <snapshot-id or file-path>`
+Starts the local replay server serving the frozen snapshot state to any official Flagsmith SDK (supports both IDs and direct file paths):
 
 ```bash
+# Replay by ID:
 node dist/cli/index.js replay snap_20261126_095943 --port=8787
+
+# Or replay a portable snapshot file directly:
+node dist/cli/index.js replay examples/snapshots/example-incident.json --port=8787
 ```
 
 ### `blackbox stop`

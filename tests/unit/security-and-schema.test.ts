@@ -136,5 +136,56 @@ export async function runSecurityAndSchemaTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 6. False-Positive Resistance in Trait Redaction
+  {
+    process.stdout.write('  • Trait redaction false-positive resistance (author vs auth)... ');
+    const traits = {
+      author: 'Ernest Hemingway',
+      author_id: 42,
+      authority: 'FAA',
+      auth: 'bearer-secret-token',
+      auth_token: 'jwt-header.payload.signature',
+      oauth_client_secret: 'top_secret_oauth',
+    };
+    const { sanitized, redactedKeys } = sanitizeTraits(traits);
+    assert.strictEqual(sanitized.author, 'Ernest Hemingway', 'author must NOT be redacted');
+    assert.strictEqual(sanitized.author_id, 42, 'author_id must NOT be redacted');
+    assert.strictEqual(sanitized.authority, 'FAA', 'authority must NOT be redacted');
+    assert.strictEqual(sanitized.auth, '[REDACTED]', 'auth must be redacted');
+    assert.strictEqual(sanitized.auth_token, '[REDACTED]', 'auth_token must be redacted');
+    assert.strictEqual(sanitized.oauth_client_secret, '[REDACTED]', 'oauth_client_secret must be redacted');
+    assert.ok(!redactedKeys.includes('author'));
+    assert.ok(!redactedKeys.includes('author_id'));
+    assert.ok(!redactedKeys.includes('authority'));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 7. Circular Reference Handling in Traits
+  {
+    process.stdout.write('  • Circular reference safety in nested trait sanitization... ');
+    const circularObj: any = { name: 'safe_prop', token: 'secret_leak' };
+    circularObj.self = circularObj;
+
+    const { sanitized, redactedKeys } = sanitizeTraits(circularObj);
+    assert.strictEqual(sanitized.name, 'safe_prop');
+    assert.strictEqual(sanitized.token, '[REDACTED]');
+    assert.strictEqual(sanitized.self, '[Circular]');
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 8. Direct File Path Resolution in Storage
+  {
+    process.stdout.write('  • Direct file path resolution (portable snapshot file)... ');
+    const storage = new SnapshotStorage('.blackbox/test-storage-tmp');
+    const loaded = storage.getSnapshot('examples/snapshots/example-incident.json');
+    assert.strictEqual(loaded.valid, true);
+    assert.ok(loaded.snapshot);
+    assert.strictEqual(loaded.snapshot.id, 'snap_example_checkout_failure');
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

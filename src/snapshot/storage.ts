@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, renameSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { validateSnapshot } from '../core/schema.js';
 import type { BlackBoxSnapshot } from '../core/types.js';
 
@@ -16,7 +17,7 @@ export interface SnapshotSummary {
 }
 
 /**
- * Manages storage, reading, and listing of BlackBox snapshots on disk.
+ * Manages atomic storage, reading, and listing of BlackBox snapshots on disk.
  */
 export class SnapshotStorage {
   private storageDir: string;
@@ -33,28 +34,40 @@ export class SnapshotStorage {
   }
 
   /**
-   * Saves a validated snapshot to disk.
+   * Saves a validated snapshot to disk atomically.
+   * Writes to a temporary file first and renames to prevent partial/corrupted writes.
+   * Sets restrictive 0o600 file permissions for local developer security.
    */
   saveSnapshot(snapshot: BlackBoxSnapshot): { filepath: string; id: string } {
     const filename = `${snapshot.id}.json`;
     const filepath = join(this.storageDir, filename);
+    const tempFile = join(this.storageDir, `.${snapshot.id}.tmp.${randomBytes(4).toString('hex')}`);
     const content = JSON.stringify(snapshot, null, 2) + '\n';
-    writeFileSync(filepath, content, 'utf-8');
+
+    // Atomic write pattern: write to tmp file with safe permissions, then rename
+    writeFileSync(tempFile, content, { encoding: 'utf-8', mode: 0o600 });
+    renameSync(tempFile, filepath);
+
     return { filepath, id: snapshot.id };
   }
 
   /**
-   * Reads and verifies a snapshot by ID or filename.
+   * Reads and verifies a snapshot by ID, filename, or direct file path.
    */
-  getSnapshot(idOrFilename: string): { snapshot?: BlackBoxSnapshot; error?: string } {
-    let filename = idOrFilename;
-    if (!filename.endsWith('.json')) {
-      filename = `${filename}.json`;
+  getSnapshot(idOrPath: string): { snapshot?: BlackBoxSnapshot; error?: string; valid: boolean } {
+    let filepath = resolve(idOrPath);
+
+    // If direct path doesn't exist, check storageDir
+    if (!existsSync(filepath)) {
+      let filename = idOrPath;
+      if (!filename.endsWith('.json')) {
+        filename = `${filename}.json`;
+      }
+      filepath = join(this.storageDir, filename);
     }
 
-    const filepath = join(this.storageDir, filename);
     if (!existsSync(filepath)) {
-      return { error: `Snapshot '${idOrFilename}' not found in ${this.storageDir}` };
+      return { valid: false, error: `Snapshot '${idOrPath}' not found (checked: ${filepath})` };
     }
 
     try {
@@ -64,13 +77,14 @@ export class SnapshotStorage {
 
       if (!validation.valid || !validation.snapshot) {
         return {
+          valid: false,
           error: `Snapshot integrity check failed: ${validation.errors?.join(', ')}`,
         };
       }
 
-      return { snapshot: validation.snapshot };
+      return { valid: true, snapshot: validation.snapshot };
     } catch (err) {
-      return { error: `Failed to read snapshot file: ${(err as Error).message}` };
+      return { valid: false, error: `Failed to read snapshot file: ${(err as Error).message}` };
     }
   }
 
@@ -82,7 +96,7 @@ export class SnapshotStorage {
       return [];
     }
 
-    const files = readdirSync(this.storageDir).filter((f) => f.endsWith('.json'));
+    const files = readdirSync(this.storageDir).filter((f) => f.endsWith('.json') && !f.startsWith('.'));
     const summaries: SnapshotSummary[] = [];
 
     for (const file of files) {
@@ -115,15 +129,18 @@ export class SnapshotStorage {
   }
 
   /**
-   * Deletes a snapshot by ID.
+   * Deletes a snapshot by ID or path.
    */
-  deleteSnapshot(idOrFilename: string): boolean {
-    let filename = idOrFilename;
-    if (!filename.endsWith('.json')) {
-      filename = `${filename}.json`;
+  deleteSnapshot(idOrPath: string): boolean {
+    let filepath = resolve(idOrPath);
+    if (!existsSync(filepath)) {
+      let filename = idOrPath;
+      if (!filename.endsWith('.json')) {
+        filename = `${filename}.json`;
+      }
+      filepath = join(this.storageDir, filename);
     }
 
-    const filepath = join(this.storageDir, filename);
     if (existsSync(filepath)) {
       unlinkSync(filepath);
       return true;

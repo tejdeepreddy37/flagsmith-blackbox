@@ -10,6 +10,7 @@ export interface ReplayServerOptions {
 
 export interface ReplayServerStatus {
   running: boolean;
+  pid: number;
   port: number;
   host: string;
   snapshotId: string;
@@ -131,6 +132,7 @@ export class ReplayServer {
   getStatus(): ReplayServerStatus {
     return {
       running: this.server !== null,
+      pid: process.pid,
       port: this.port,
       host: this.host,
       snapshotId: this.snapshot.id,
@@ -178,7 +180,7 @@ export class ReplayServer {
 
     if (pathname === '/' || pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: 'ok', service: 'flagsmith-blackbox-replay', snapshot: this.snapshot.id }));
+      res.end(JSON.stringify({ status: 'ok', service: 'flagsmith-blackbox-replay', snapshot: this.snapshot.id, pid: process.pid }));
       return;
     }
 

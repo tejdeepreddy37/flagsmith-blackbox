@@ -74,6 +74,12 @@ function canonicalize(obj: any): any {
 /**
  * Computes a deterministic SHA-256 checksum of the evaluation payload.
  * Normalizes JSON keys recursively before hashing to guarantee repeatable verification.
+ * 
+ * NOTE ON TRUST & SECURITY:
+ * This checksum guarantees DATA INTEGRITY and detects accidental corruption or manual
+ * file tampering. It is NOT an asymmetric cryptographic signature (PKI/PGP), meaning
+ * anyone with write access to the filesystem can compute a new checksum. It is designed
+ * to protect against accidental edits and corruption in transit.
  */
 export function computeSnapshotChecksum(evaluation: unknown): string {
   const normalizedJson = JSON.stringify(canonicalize(evaluation));
@@ -98,7 +104,7 @@ export function validateSnapshot(data: unknown): { valid: boolean; snapshot?: Bl
   if (snapshot.checksum !== expectedChecksum) {
     return {
       valid: false,
-      errors: [`Checksum mismatch: Expected ${expectedChecksum}, got ${snapshot.checksum}. Snapshot has been tampered with.`],
+      errors: [`Checksum mismatch: Expected ${expectedChecksum}, got ${snapshot.checksum}. Snapshot has been tampered with or corrupted.`],
     };
   }
 

@@ -22,13 +22,50 @@ export function maskSensitiveSecrets(text: string): string {
 }
 
 /**
+ * Checks if a key name matches any sensitive redaction pattern.
+ * Avoids false positives (e.g., 'author', 'authority' do not match 'auth').
+ */
+export function isKeySensitive(
+  key: string,
+  redactPatterns: string[] = ['password', 'token', 'secret', 'ssn', 'credit_card', 'auth', 'api_key', 'apikey']
+): boolean {
+  if (!redactPatterns || !Array.isArray(redactPatterns)) return false;
+  const lower = key.toLowerCase();
+
+  for (const pattern of redactPatterns) {
+    const plower = pattern.toLowerCase();
+
+    // Special handling for short word 'auth' to avoid matching 'author' or 'authority'
+    if (plower === 'auth') {
+      if (
+        lower === 'auth' ||
+        lower === 'authorization' ||
+        /^(oauth|auth)($|[_\-A-Z0-9])/.test(key) ||
+        /(_|-)(oauth|auth)($|[_\-A-Z0-9])/.test(key)
+      ) {
+        return true;
+      }
+      continue;
+    }
+
+    if (lower.includes(plower)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
  * Recursively sanitizes traits and redacts sensitive keys at any object depth.
  * Tracks full dotted paths for auditability (e.g., 'user.credentials.api_key').
+ * Protected against circular references via WeakSet.
  */
 export function sanitizeTraits(
   traits: Record<string, any>,
-  redactPatterns: string[],
-  parentPath: string = ''
+  redactPatterns: string[] = ['password', 'token', 'secret', 'ssn', 'credit_card', 'auth', 'api_key', 'apikey'],
+  parentPath: string = '',
+  seen: WeakSet<object> = new WeakSet()
 ): { sanitized: Record<string, any>; redactedKeys: string[] } {
   const sanitized: Record<string, any> = {};
   const redactedKeys: string[] = [];
@@ -37,9 +74,14 @@ export function sanitizeTraits(
     return { sanitized: {}, redactedKeys: [] };
   }
 
+  if (seen.has(traits)) {
+    return { sanitized: '[Circular]' as any, redactedKeys: [] };
+  }
+  seen.add(traits);
+
   for (const [key, val] of Object.entries(traits)) {
     const currentPath = parentPath ? `${parentPath}.${key}` : key;
-    const isSensitive = redactPatterns.some((pattern) => key.toLowerCase().includes(pattern.toLowerCase()));
+    const isSensitive = isKeySensitive(key, redactPatterns);
 
     if (isSensitive) {
       sanitized[key] = '[REDACTED]';
@@ -50,7 +92,7 @@ export function sanitizeTraits(
         const sanitizedArray: any[] = [];
         val.forEach((item, index) => {
           if (item !== null && typeof item === 'object') {
-            const nested = sanitizeTraits(item, redactPatterns, `${currentPath}[${index}]`);
+            const nested = sanitizeTraits(item, redactPatterns, `${currentPath}[${index}]`, seen);
             sanitizedArray.push(nested.sanitized);
             redactedKeys.push(...nested.redactedKeys);
           } else {
@@ -60,7 +102,7 @@ export function sanitizeTraits(
         sanitized[key] = sanitizedArray;
       } else {
         // Redact nested object
-        const nested = sanitizeTraits(val, redactPatterns, currentPath);
+        const nested = sanitizeTraits(val, redactPatterns, currentPath, seen);
         sanitized[key] = nested.sanitized;
         redactedKeys.push(...nested.redactedKeys);
       }
@@ -76,12 +118,13 @@ export function sanitizeTraits(
  * Generates an immutable, versioned BlackBox snapshot by querying Flagsmith.
  */
 export async function captureSnapshot(options: CaptureOptions): Promise<{ snapshot: BlackBoxSnapshot; filepath: string }> {
-  const envKey = options.environmentKey || options.config.environmentKey;
-  if (!envKey) {
+  const rawKey = options.environmentKey || options.config.environmentKey;
+  if (!rawKey || !rawKey.trim()) {
     throw new Error(
       'Environment key is required to capture from Flagsmith. Provide --key or set FLAGSMITH_ENVIRONMENT_KEY.'
     );
   }
+  const envKey = rawKey.trim();
 
   const client = new FlagsmithClient({
     apiUrl: options.config.flagsmithApiUrl,

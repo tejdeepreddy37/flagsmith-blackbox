@@ -1,17 +1,15 @@
 {
   "schemaVersion": "1.0.0",
-  "id": "snap_20261126_30ddbf",
-  "createdAt": "2026-11-26T04:15:55.197Z",
-  "description": "Automated Checkout Incident Test",
+  "id": "snap_example_checkout_failure",
+  "createdAt": "2026-11-26T00:00:00.000Z",
+  "description": "Curated Example: European VIP checkout incident with missing VAT configuration",
   "environment": {
     "keyPrefix": "ser.demo..."
   },
   "source": {
     "capturedBy": "cli",
     "clientVersion": "1.0.0",
-    "flagsmithApiUrl": "http://127.0.0.1:8905/api/v1/",
-    "nodeVersion": "v22.23.1",
-    "platform": "darwin"
+    "flagsmithApiUrl": "http://localhost:8000/api/v1/"
   },
   "evaluation": {
     "mode": "identity",
@@ -20,7 +18,7 @@
       "traits": {
         "region": "EU",
         "tier": "enterprise",
-        "secret_user_token": "[REDACTED]"
+        "sessionToken": "[REDACTED]"
       }
     },
     "flags": [
@@ -31,7 +29,7 @@
         "value": null,
         "type": "STANDARD",
         "variant": null,
-        "reason": "IDENTITY_OVERRIDE"
+        "reason": "DEFAULT"
       },
       {
         "id": 102,
@@ -40,7 +38,7 @@
         "value": null,
         "type": "STANDARD",
         "variant": null,
-        "reason": "IDENTITY_OVERRIDE"
+        "reason": "DEFAULT"
       },
       {
         "id": 103,
@@ -49,16 +47,16 @@
         "value": null,
         "type": "STANDARD",
         "variant": null,
-        "reason": "IDENTITY_OVERRIDE"
+        "reason": "DEFAULT"
       },
       {
         "id": 104,
         "name": "tier_discount",
         "enabled": true,
         "value": "{\"enterprise\":0.25,\"pro\":0.1}",
-        "type": "STANDARD",
-        "variant": null,
-        "reason": "IDENTITY_OVERRIDE"
+        "type": "MULTIVARIATE",
+        "variant": "variant_b",
+        "reason": "DEFAULT"
       }
     ],
     "rawFlags": [
@@ -97,15 +95,16 @@
         "feature": {
           "id": 104,
           "name": "tier_discount",
-          "type": "STANDARD"
+          "type": "MULTIVARIATE"
         },
         "enabled": true,
-        "feature_state_value": "{\"enterprise\":0.25,\"pro\":0.1}"
+        "feature_state_value": "{\"enterprise\":0.25,\"pro\":0.1}",
+        "variant": "variant_b"
       }
     ]
   },
   "redactions": [
-    "secret_user_token"
+    "sessionToken"
   ],
-  "checksum": "a82d59fd4af4533e67a38d3491f5f3870eebb423651e2f1257e57070cd0496b2"
+  "checksum": "d96f5838727aae42842bd2f39c3153ff7067f8366e682a2b4689030da07ae276"
 }

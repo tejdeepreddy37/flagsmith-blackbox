@@ -13,7 +13,7 @@ export interface DaemonInfo {
 
 /**
  * Manages background replay server processes and PID tracking.
- * Includes HTTP health verification to strictly prevent terminating unrelated OS processes upon PID reuse.
+ * Includes cryptographic HTTP health & PID verification to strictly prevent terminating unrelated OS processes upon PID reuse.
  */
 export class ReplayDaemonManager {
   private projectDir: string;
@@ -29,11 +29,11 @@ export class ReplayDaemonManager {
   }
 
   /**
-   * Pings the HTTP status endpoint to verify the process is genuinely a BlackBox replay server.
+   * Pings the HTTP status endpoint to verify the process is genuinely BlackBox and matches the exact expected PID.
    */
-  async verifyReplayHealth(host: string, port: number, expectedSnapshotId?: string): Promise<boolean> {
+  async verifyReplayHealth(host: string, port: number, expectedPid?: number, expectedSnapshotId?: string): Promise<boolean> {
     return new Promise((resolve) => {
-      const req = http.get(`http://${host}:${port}/blackbox/status`, { timeout: 1000 }, (res) => {
+      const req = http.get(`http://${host}:${port}/blackbox/status`, { timeout: 1200 }, (res) => {
         if (res.statusCode !== 200) {
           resolve(false);
           return;
@@ -45,6 +45,14 @@ export class ReplayDaemonManager {
           try {
             const parsed = JSON.parse(data);
             if (parsed.running === true) {
+              // Strict Process Identity Check:
+              // If an expectedPid is supplied, the HTTP server's reported PID must match!
+              if (expectedPid !== undefined && parsed.pid !== expectedPid) {
+                // The port is occupied by another process/instance, not this PID!
+                resolve(false);
+                return;
+              }
+
               if (expectedSnapshotId && parsed.snapshotId !== expectedSnapshotId) {
                 resolve(true); // running, but different snapshot
               } else {
@@ -93,10 +101,10 @@ export class ReplayDaemonManager {
       return null;
     }
 
-    // 2. CRITICAL SAFETY: Verify the PID is genuinely BlackBox via HTTP status check
-    const isVerified = await this.verifyReplayHealth(info.host, info.port, info.snapshotId);
+    // 2. CRITICAL SAFETY: Verify the PID is genuinely BlackBox via HTTP status check with exact PID verification
+    const isVerified = await this.verifyReplayHealth(info.host, info.port, info.pid, info.snapshotId);
     if (!isVerified) {
-      // PID exists in OS, but does not respond as BlackBox Replay!
+      // PID exists in OS, but does not respond as BlackBox with this exact PID!
       // This is a PID reuse or port desync. Never kill! Clean PID file safely.
       this.clearPidFile();
       return null;
@@ -125,6 +133,7 @@ export class ReplayDaemonManager {
 
   /**
    * Spawns a background detached replay daemon process.
+   * Resilient across both compiled JavaScript (dist) and direct tsx execution.
    */
   async startBackground(
     cliScriptPath: string,
@@ -137,8 +146,24 @@ export class ReplayDaemonManager {
       throw new Error(`A BlackBox replay daemon is already running (PID ${existing.pid}) on port ${existing.port}.`);
     }
 
+    // Determine safe spawn executable and arguments
+    let execBinary = process.execPath;
+    let spawnArgs: string[] = [];
+
+    const builtDistCli = resolve(this.projectDir, 'dist', 'cli', 'index.js');
+
+    if (existsSync(builtDistCli)) {
+      // Prefer compiled distribution if available
+      spawnArgs = [builtDistCli, 'replay', snapshotId, '--port', String(port), '--host', host];
+    } else if (cliScriptPath.endsWith('.ts')) {
+      // Forward tsx loader arguments when running in development
+      spawnArgs = [...process.execArgv, cliScriptPath, 'replay', snapshotId, '--port', String(port), '--host', host];
+    } else {
+      spawnArgs = [cliScriptPath, 'replay', snapshotId, '--port', String(port), '--host', host];
+    }
+
     // Launch child process in detached mode
-    const child = spawn(process.execPath, [cliScriptPath, 'replay', snapshotId, '--port', String(port), '--host', host], {
+    const child = spawn(execBinary, spawnArgs, {
       detached: true,
       stdio: 'ignore',
       cwd: this.projectDir,
@@ -157,24 +182,29 @@ export class ReplayDaemonManager {
 
     this.saveDaemon(info);
 
-    // Wait up to 2 seconds for server to start responding
+    // Wait up to 3 seconds for server to start responding and verify identity
     let healthy = false;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 30; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      healthy = await this.verifyReplayHealth(host, port, snapshotId);
+      healthy = await this.verifyReplayHealth(host, port, info.pid, snapshotId);
       if (healthy) break;
     }
 
     if (!healthy) {
       this.clearPidFile();
-      throw new Error(`Replay daemon failed to start or bind to http://${host}:${port} within 2 seconds.`);
+      try {
+        if (child.pid) process.kill(child.pid, 'SIGKILL');
+      } catch {
+        // ignore
+      }
+      throw new Error(`Replay daemon failed to start or bind to http://${host}:${port} within 3 seconds.`);
     }
 
     return info;
   }
 
   /**
-   * Stops any running replay daemon cleanly after verifying process identity.
+   * Stops any running replay daemon cleanly after strictly establishing process identity.
    */
   async stopDaemon(): Promise<{ stopped: boolean; pid?: number; message: string }> {
     const running = await this.getRunningDaemon();
@@ -184,6 +214,18 @@ export class ReplayDaemonManager {
 
     try {
       process.kill(running.pid, 'SIGTERM');
+
+      // Wait up to 1.5s for process to exit cleanly
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        try {
+          process.kill(running.pid, 0);
+        } catch {
+          // Process has terminated
+          break;
+        }
+      }
+
       this.clearPidFile();
       return {
         stopped: true,

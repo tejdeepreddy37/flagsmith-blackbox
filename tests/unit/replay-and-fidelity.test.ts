@@ -198,6 +198,35 @@ export async function runReplayAndFidelityTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 8. Replay curated standalone snapshot file directly
+  {
+    process.stdout.write('  • Replaying curated standalone snapshot from file path... ');
+    const storage = new (await import('../../src/snapshot/storage.js')).SnapshotStorage('.blackbox/snapshots');
+    const snapResult = storage.getSnapshot('examples/snapshots/example-incident.json');
+    assert.ok(snapResult.valid && snapResult.snapshot);
+
+    const standaloneServer = new ReplayServer({
+      snapshot: snapResult.snapshot,
+      port: 8796,
+      host: '127.0.0.1',
+      silent: true,
+    });
+    const sInfo = await standaloneServer.start();
+
+    const sdk = new Flagsmith({
+      environmentKey: 'replay_key',
+      apiUrl: sInfo.url,
+    });
+    const flags = await sdk.getIdentityFlags('eur_customer_442');
+    assert.strictEqual(flags.isFeatureEnabled('checkout_v2'), true);
+    assert.strictEqual(flags.isFeatureEnabled('legacy_tax_calculator'), false);
+    assert.strictEqual(flags.isFeatureEnabled('dynamic_pricing'), true);
+
+    await standaloneServer.stop();
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   await server.stop();
   return passed;
 }

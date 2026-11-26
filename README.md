@@ -3,6 +3,17 @@
 > **Deterministic Feature-Flag Incident Capture & Local Replay Toolkit for Self-Hosted Flagsmith**  
 > *Track 03 Submission — Toggle Wars: Flagsmith Experimentation Hackathon (WeMakeDevs × Flagsmith)*
 
+```
+Capture a feature-flag state.
+Freeze it into a verifiable snapshot.
+Disconnect from the original environment.
+Replay the incident locally.
+Reproduce the bug.
+Fix it.
+```
+
+**`CAPTURE` ➔ `SNAPSHOT` ➔ `DISCONNECT` ➔ `REPLAY` ➔ `REPRODUCE` ➔ `FIX`**
+
 ---
 
 ## 🎯 What is BlackBox?
@@ -11,7 +22,7 @@
 
 When an incident occurs in production, debugging it locally is notoriously difficult because feature flags depend on dynamic identity traits, segment overrides, multivariate weights, and percentage rollouts. A developer running code on `localhost` cannot reproduce the bug because their local environment evaluates completely different flags than the customer experienced.
 
-**BlackBox captures an immutable, cryptographically signed snapshot of the exact Flagsmith evaluation context** (flags, values, traits, and raw protocol payloads) at the point of incident. It then runs a **deterministic local replay server** that emulates the self-hosted Flagsmith v1 API protocol. 
+**BlackBox captures an immutable, cryptographically verified snapshot of the exact Flagsmith evaluation context** (flags, values, traits, and raw protocol payloads) at the point of incident. It then runs a **deterministic local replay server** that emulates the self-hosted Flagsmith v1 API protocol. 
 
 By setting a single environment variable:
 ```bash
@@ -22,6 +33,47 @@ Your application uses the **real official Flagsmith SDK** to evaluate the frozen
 ---
 
 ## 🏗️ Architecture
+
+```mermaid
+flowchart TD
+    subgraph RemoteProd ["1. Remote Flagsmith Environment (Incident)"]
+        FS["Flagsmith Self-Hosted Server\n(Flags, Identities, Traits, Segments)"]
+    end
+
+    subgraph BlackBoxCapture ["2. Capture & Sanitization Plane"]
+        CAP["blackbox capture\n(FlagsmithClient Adapter)"]
+        RED["Recursive Redaction Engine\n(Masks tokens, secrets, circular refs)"]
+        SCHEMA["Canonical Normalizer & SHA-256 Hasher\n(Data Integrity & Tamper Detection)"]
+    end
+
+    subgraph Storage ["3. Local Snapshot Storage"]
+        SNAP[("Immutable Snapshot JSON\n0o600 POSIX File Permissions\n.blackbox/snapshots/ or git-committed")]
+    end
+
+    subgraph DisconnectBarrier ["🚫 DISCONNECT BARRIER"]
+        CUT["Upstream Flagsmith DISCONNECTED\nZero network calls to production required"]
+    end
+
+    subgraph LocalReplay ["4. BlackBox Deterministic Replay Server"]
+        SRV["blackbox replay\n(HTTP 127.0.0.1:8787/api/v1/)\nEmulates Flagsmith v1 REST Protocol"]
+    end
+
+    subgraph LocalApp ["5. Developer Environment"]
+        SDK["Official @flagsmith/nodejs SDK\nFLAGSMITH_API_URL=http://127.0.0.1:8787/api/v1/"]
+        APP["Local Application Code\n(Zero code changes needed)"]
+        BUG["💥 Deterministic Bug Reproduction & Instant Fix Verification"]
+    end
+
+    FS -->|HTTP GET /flags/ or /identities/| CAP
+    CAP --> RED
+    RED --> SCHEMA
+    SCHEMA --> SNAP
+    SNAP --> CUT
+    CUT --> SRV
+    SRV <-->|REST API v1| SDK
+    SDK --> APP
+    APP --> BUG
+```
 
 ```
                                   [ Production Incident ]
@@ -195,7 +247,10 @@ npm test
 
 Result:
 ```
-✔ ALL 11 TESTS PASSED WITH 100% SUCCESS RATE!
+======================================================
+✔ ALL 21 UNIT & MOCK REPLAY TESTS PASSED (0.10s)
+ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
+======================================================
 ```
 
 ---

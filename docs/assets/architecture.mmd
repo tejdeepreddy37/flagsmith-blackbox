@@ -1,0 +1,38 @@
+flowchart TD
+    subgraph RemoteProd ["1. Remote Flagsmith Environment (Incident)"]
+        FS["Flagsmith Self-Hosted Server\n(Flags, Identities, Traits, Segments)"]
+    end
+
+    subgraph BlackBoxCapture ["2. Capture & Sanitization Plane"]
+        CAP["blackbox capture\n(FlagsmithClient Adapter)"]
+        RED["Recursive Redaction Engine\n(Masks tokens, secrets, circular refs)"]
+        SCHEMA["Canonical Normalizer & SHA-256 Hasher\n(Data Integrity & Tamper Detection)"]
+    end
+
+    subgraph Storage ["3. Local Snapshot Storage"]
+        SNAP[("Immutable Snapshot JSON\n0o600 POSIX File Permissions\n.blackbox/snapshots/ or git-committed")]
+    end
+
+    subgraph DisconnectBarrier ["🚫 DISCONNECT BARRIER"]
+        CUT["Upstream Flagsmith DISCONNECTED\nZero network calls to production required"]
+    end
+
+    subgraph LocalReplay ["4. BlackBox Deterministic Replay Server"]
+        SRV["blackbox replay\n(HTTP 127.0.0.1:8787/api/v1/)\nEmulates Flagsmith v1 REST Protocol"]
+    end
+
+    subgraph LocalApp ["5. Developer Environment"]
+        SDK["Official @flagsmith/nodejs SDK\nFLAGSMITH_API_URL=http://127.0.0.1:8787/api/v1/"]
+        APP["Local Application Code\n(Zero code changes needed)"]
+        BUG["💥 Deterministic Bug Reproduction & Instant Fix Verification"]
+    end
+
+    FS -->|HTTP GET /flags/ or /identities/| CAP
+    CAP --> RED
+    RED --> SCHEMA
+    SCHEMA --> SNAP
+    SNAP --> CUT
+    CUT --> SRV
+    SRV <-->|REST API v1| SDK
+    SDK --> APP
+    APP --> BUG

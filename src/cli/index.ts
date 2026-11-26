@@ -1,0 +1,433 @@
+#!/usr/bin/env node
+
+import { Command } from 'commander';
+import pc from 'picocolors';
+import { loadConfig, initConfig } from '../core/config.js';
+import { FlagsmithClient } from '../adapter/flagsmith-client.js';
+import { SnapshotStorage } from '../snapshot/storage.js';
+import { captureSnapshot } from '../snapshot/capture.js';
+import { ReplayServer } from '../replay/replay-server.js';
+import { ReplayDaemonManager } from '../replay/daemon.js';
+import { MockFlagsmithServer } from '../adapter/mock-flagsmith.js';
+import { Flagsmith } from '@flagsmith/nodejs';
+
+const program = new Command();
+
+program
+  .name('blackbox')
+  .description('Deterministic feature-flag incident capture and local replay toolkit for self-hosted Flagsmith')
+  .version('1.0.0');
+
+// 1. blackbox init
+program
+  .command('init')
+  .description('Initialize BlackBox configuration in the current project')
+  .action(() => {
+    try {
+      const result = initConfig();
+      if (result.created) {
+        console.log(pc.green(`✔ Created ${pc.bold('blackbox.json')} configuration template.`));
+        console.log(pc.green(`✔ Created ${pc.bold('.blackbox/snapshots')} directory and safety rules.`));
+      } else {
+        console.log(pc.cyan(`ℹ BlackBox configuration already exists at ${pc.bold(result.path)}.`));
+      }
+      console.log(`\nNext step: Run ${pc.bold('blackbox doctor')} to verify connectivity.`);
+    } catch (err) {
+      console.error(pc.red(`✖ Failed to initialize BlackBox: ${(err as Error).message}`));
+      process.exit(1);
+    }
+  });
+
+// 2. blackbox doctor
+program
+  .command('doctor')
+  .description('Validate runtime environment, Flagsmith connectivity, and replay status')
+  .action(async () => {
+    console.log(pc.bold(pc.blue('\n🔍 BlackBox Diagnostic Doctor\n')));
+    const config = loadConfig();
+    let issues = 0;
+
+    // Check Node.js Version
+    const nodeMajor = parseInt(process.versions.node.split('.')[0] || '0', 10);
+    if (nodeMajor >= 18) {
+      console.log(`${pc.green('✔')} Node.js Runtime: ${pc.bold(process.version)} (Compatible)`);
+    } else {
+      issues++;
+      console.log(`${pc.red('✖')} Node.js Runtime: ${process.version} (Requires Node.js 18 or higher)`);
+    }
+
+    // Check Storage Directory
+    const storage = new SnapshotStorage(config.storageDir);
+    const snapshots = storage.listSnapshots();
+    console.log(`${pc.green('✔')} Storage Engine: ${pc.bold(storage.getDirectory())} (${snapshots.length} snapshots available)`);
+
+    // Check Flagsmith Configuration
+    console.log(`${pc.green('✔')} Flagsmith Target: ${pc.cyan(config.flagsmithApiUrl)}`);
+    if (config.environmentKey) {
+      const prefix = config.environmentKey.length > 8 ? `${config.environmentKey.slice(0, 8)}...` : 'configured';
+      console.log(`${pc.green('✔')} Environment Key: ${pc.bold(prefix)} (Configured)`);
+    } else {
+      console.log(
+        `${pc.yellow('⚠')} Environment Key: Not set (Set FLAGSMITH_ENVIRONMENT_KEY or pass --key when capturing)`
+      );
+    }
+
+    // Check Flagsmith Server Connectivity
+    const client = new FlagsmithClient({
+      apiUrl: config.flagsmithApiUrl,
+      environmentKey: config.environmentKey || 'dummy_test_key',
+    });
+
+    process.stdout.write('  Pinging Flagsmith endpoint... ');
+    const health = await client.checkHealth();
+    if (health.reachable) {
+      console.log(pc.green(`Connected (HTTP ${health.status})`));
+    } else {
+      console.log(pc.yellow(`Unreachable (${health.error || 'Server not responding'})`));
+      console.log(pc.gray(`    Tip: Start self-hosted Flagsmith, or run 'blackbox demo' to test with an embedded mock.`));
+    }
+
+    // Check Replay Daemon Status
+    const daemonManager = new ReplayDaemonManager();
+    const runningDaemon = daemonManager.getRunningDaemon();
+    if (runningDaemon) {
+      console.log(`${pc.green('✔')} Replay Daemon: Running (PID ${runningDaemon.pid}) on port ${runningDaemon.port}`);
+    } else {
+      console.log(`${pc.gray('ℹ')} Replay Daemon: Idle (No active replay server)`);
+    }
+
+    console.log('');
+    if (issues === 0) {
+      console.log(pc.green(pc.bold('✔ System check passed with 0 critical issues.\n')));
+    } else {
+      console.log(pc.yellow(pc.bold(`⚠ System check finished with ${issues} issue(s).\n`)));
+    }
+  });
+
+// 3. blackbox capture
+program
+  .command('capture')
+  .description('Capture an immutable feature-flag evaluation context from Flagsmith')
+  .option('-i, --identity <identifier>', 'Capture evaluation for a specific user identity')
+  .option('-t, --traits <json>', 'User traits as JSON string (e.g. \'{"region":"EU","tier":"pro"}\')')
+  .option('-k, --key <key>', 'Override Flagsmith environment key')
+  .option('-u, --url <url>', 'Override Flagsmith API URL')
+  .option('-d, --desc <description>', 'Optional human-readable description for the snapshot')
+  .action(async (options) => {
+    try {
+      const config = loadConfig();
+      if (options.url) config.flagsmithApiUrl = options.url;
+      if (options.key) config.environmentKey = options.key;
+
+      let parsedTraits: Record<string, any> | undefined;
+      if (options.traits) {
+        try {
+          parsedTraits = JSON.parse(options.traits);
+        } catch {
+          console.error(pc.red(`✖ Invalid traits JSON: '${options.traits}'`));
+          process.exit(1);
+        }
+      }
+
+      console.log(pc.cyan(`\n📸 Capturing evaluation state from ${config.flagsmithApiUrl}...`));
+
+      const { snapshot, filepath } = await captureSnapshot({
+        config,
+        environmentKey: options.key,
+        identity: options.identity,
+        traits: parsedTraits,
+        description: options.desc,
+      });
+
+      console.log(pc.green(`\n✔ Successfully captured snapshot ${pc.bold(snapshot.id)}!`));
+      console.log(`  File:        ${pc.cyan(filepath)}`);
+      console.log(`  Mode:        ${pc.bold(snapshot.evaluation.mode.toUpperCase())}`);
+      if (snapshot.evaluation.identity) {
+        console.log(`  Identity:    ${pc.bold(snapshot.evaluation.identity.identifier)}`);
+        console.log(`  Traits:      ${JSON.stringify(snapshot.evaluation.identity.traits)}`);
+      }
+      console.log(`  Flags Count: ${pc.bold(snapshot.evaluation.flags.length)}`);
+      console.log(`  Checksum:    ${pc.gray(snapshot.checksum)}`);
+      if (snapshot.redactions.length > 0) {
+        console.log(pc.yellow(`  Redactions:  ${snapshot.redactions.join(', ')} (Redacted for security)`));
+      }
+
+      console.log(`\nNext step to replay: ${pc.bold(`blackbox replay ${snapshot.id}`)}\n`);
+    } catch (err) {
+      console.error(pc.red(`\n✖ Capture failed: ${(err as Error).message}\n`));
+      process.exit(1);
+    }
+  });
+
+// 4. blackbox snapshots
+program
+  .command('snapshots')
+  .description('List all locally captured snapshots')
+  .action(() => {
+    const config = loadConfig();
+    const storage = new SnapshotStorage(config.storageDir);
+    const list = storage.listSnapshots();
+
+    console.log(pc.bold(pc.blue(`\n📦 Stored Snapshots in ${storage.getDirectory()}\n`)));
+
+    if (list.length === 0) {
+      console.log(pc.gray('  No snapshots found. Run `blackbox capture` to create one.\n'));
+      return;
+    }
+
+    console.log(
+      pc.bold(
+        '  ' +
+          'ID'.padEnd(26) +
+          'MODE'.padEnd(14) +
+          'IDENTITY'.padEnd(20) +
+          'FLAGS'.padEnd(8) +
+          'INTEGRITY'.padEnd(12) +
+          'CREATED'
+      )
+    );
+    console.log('  ' + '─'.repeat(95));
+
+    for (const item of list) {
+      const integrity = item.integrityValid ? pc.green('✔ VALID') : pc.red('✖ CORRUPT');
+      const identityStr = item.identifier || pc.gray('(baseline)');
+      console.log(
+        '  ' +
+          pc.cyan(item.id).padEnd(26) +
+          pc.bold(item.mode).padEnd(14) +
+          identityStr.padEnd(20) +
+          String(item.flagCount).padEnd(8) +
+          integrity.padEnd(20) +
+          new Date(item.createdAt).toLocaleString()
+      );
+    }
+    console.log('');
+  });
+
+// 5. blackbox inspect <snapshot>
+program
+  .command('inspect <snapshot>')
+  .description('Inspect detailed flags, remote configs, and traits of a snapshot')
+  .action((idOrFilename) => {
+    const config = loadConfig();
+    const storage = new SnapshotStorage(config.storageDir);
+    const result = storage.getSnapshot(idOrFilename);
+
+    if (result.error || !result.snapshot) {
+      console.error(pc.red(`\n✖ ${result.error}\n`));
+      process.exit(1);
+    }
+
+    const snap = result.snapshot;
+    console.log(pc.bold(pc.blue(`\n🔍 Snapshot Inspection: ${snap.id}\n`)));
+    console.log(`  Schema Version: ${snap.schemaVersion}`);
+    console.log(`  Timestamp:      ${snap.createdAt}`);
+    console.log(`  Description:    ${snap.description || pc.gray('None')}`);
+    console.log(`  Environment:    ${snap.environment.keyPrefix}`);
+    console.log(`  Source:         ${snap.source.flagsmithApiUrl} (${snap.source.capturedBy})`);
+    console.log(`  Checksum:       ${pc.gray(snap.checksum)} (${pc.green('Verified')})`);
+
+    if (snap.evaluation.identity) {
+      console.log(pc.bold(pc.yellow('\n  Identity & Traits:')));
+      console.log(`    Identifier: ${pc.bold(snap.evaluation.identity.identifier)}`);
+      for (const [k, v] of Object.entries(snap.evaluation.identity.traits)) {
+        const valStr = typeof v === 'object' ? JSON.stringify(v) : String(v);
+        console.log(`    • ${pc.cyan(k)}: ${valStr}`);
+      }
+    }
+
+    console.log(pc.bold(pc.yellow('\n  Evaluated Feature Flags:')));
+    console.log(
+      '    ' +
+        'FEATURE NAME'.padEnd(28) +
+        'STATE'.padEnd(14) +
+        'TYPE'.padEnd(14) +
+        'VALUE / CONFIG'
+    );
+    console.log('    ' + '─'.repeat(75));
+
+    for (const flag of snap.evaluation.flags) {
+      const stateStr = flag.enabled ? pc.green('ENABLED ') : pc.red('DISABLED');
+      let valStr = flag.value === null || flag.value === undefined ? pc.gray('null') : String(flag.value);
+      if (typeof flag.value === 'object') {
+        valStr = JSON.stringify(flag.value);
+      }
+      if (valStr.length > 30) {
+        valStr = valStr.slice(0, 27) + '...';
+      }
+
+      console.log(
+        '    ' +
+          pc.bold(flag.name).padEnd(28) +
+          stateStr.padEnd(14) +
+          (flag.type || 'STANDARD').padEnd(14) +
+          valStr
+      );
+    }
+    console.log(`\nReplay this exact state: ${pc.bold(`blackbox replay ${snap.id}`)}\n`);
+  });
+
+// 6. blackbox replay <snapshot>
+program
+  .command('replay <snapshot>')
+  .description('Start deterministic local replay server using the selected snapshot')
+  .option('-p, --port <port>', 'Port to listen on', '8787')
+  .option('-h, --host <host>', 'Host to bind to', '127.0.0.1')
+  .option('-b, --background', 'Run in background daemon mode')
+  .action(async (idOrFilename, options) => {
+    const config = loadConfig();
+    const storage = new SnapshotStorage(config.storageDir);
+    const result = storage.getSnapshot(idOrFilename);
+
+    if (result.error || !result.snapshot) {
+      console.error(pc.red(`\n✖ ${result.error}\n`));
+      process.exit(1);
+    }
+
+    const port = Number(options.port) || config.replayPort;
+    const host = options.host || config.replayHost;
+    const snapshot = result.snapshot;
+
+    const server = new ReplayServer({
+      snapshot,
+      port,
+      host,
+    });
+
+    try {
+      const info = await server.start();
+      console.log(pc.green(pc.bold(`\n✔ BlackBox Replay Server Active!`)));
+      console.log(`  Snapshot:  ${pc.bold(snapshot.id)} (${snapshot.evaluation.flags.length} flags)`);
+      console.log(`  Endpoint:  ${pc.cyan(info.url)}`);
+      console.log(`  Status:    http://${host}:${port}/blackbox/status`);
+
+      console.log(pc.yellow('\n👉 To point your application SDK to this replayed state:'));
+      console.log(pc.bold(`  export FLAGSMITH_API_URL=${info.url}`));
+      console.log(`  # No code changes needed! Your SDK will evaluate the frozen snapshot.\n`);
+
+      console.log(pc.gray('Press Ctrl+C to stop replay server.'));
+
+      // Keep process alive in foreground
+      process.on('SIGINT', async () => {
+        console.log(pc.yellow('\nStopping BlackBox replay server...'));
+        await server.stop();
+        console.log(pc.green('✔ Replay server stopped.'));
+        process.exit(0);
+      });
+    } catch (err) {
+      console.error(pc.red(`\n✖ Failed to start replay server: ${(err as Error).message}\n`));
+      process.exit(1);
+    }
+  });
+
+// 7. blackbox stop
+program
+  .command('stop')
+  .description('Stop running background BlackBox replay daemon')
+  .action(() => {
+    const daemon = new ReplayDaemonManager();
+    const result = daemon.stopDaemon();
+    if (result.stopped) {
+      console.log(pc.green(`✔ ${result.message}`));
+    } else {
+      console.log(pc.cyan(`ℹ ${result.message}`));
+    }
+  });
+
+// 8. blackbox demo
+program
+  .command('demo')
+  .description('Run an automated, end-to-end incident capture and local replay reproduction demonstration')
+  .action(async () => {
+    console.log(pc.bold(pc.blue('\n======================================================')));
+    console.log(pc.bold(pc.blue('   BLACKBOX HACKATHON DEMO: INCIDENT REPRODUCTION    ')));
+    console.log(pc.bold(pc.blue('======================================================\n')));
+
+    console.log(pc.cyan('Scenario:'));
+    console.log('An international customer in Europe reports a critical crash during checkout.');
+    console.log('The developer cannot reproduce it locally with standard development flags.');
+    console.log('We will use BlackBox to capture the exact production state and replay it locally.\n');
+
+    // Step 1: Boot Mock Flagsmith Backend
+    console.log(pc.bold('Step 1: Starting upstream Flagsmith environment...'));
+    const mockFlagsmith = new MockFlagsmithServer({ port: 8900 });
+    const mockInfo = await mockFlagsmith.start();
+    console.log(pc.green(`✔ Flagsmith backend live at ${mockInfo.url}`));
+
+    // Step 2: Capture Production Snapshot for the failing identity
+    console.log(pc.bold('\nStep 2: Capturing incident snapshot for user \'eur_customer_442\'...'));
+    const config = loadConfig();
+    config.flagsmithApiUrl = mockInfo.url;
+    config.environmentKey = 'ser.production_live_token';
+
+    const { snapshot } = await captureSnapshot({
+      config,
+      environmentKey: config.environmentKey,
+      identity: 'eur_customer_442',
+      traits: {
+        region: 'EU',
+        tier: 'enterprise',
+        sessionToken: 'secret_jwt_token_to_redact',
+      },
+      description: 'Incident #4092: EU VIP checkout crash',
+    });
+
+    console.log(pc.green(`✔ Snapshot captured: ${pc.bold(snapshot.id)}`));
+    console.log(`  Flags captured: ${snapshot.evaluation.flags.length}`);
+    console.log(`  Redactions:     ${snapshot.redactions.join(', ')}`);
+    console.log(`  Checksum:       ${snapshot.checksum.slice(0, 16)}...`);
+
+    // Step 3: Shut down original Flagsmith backend to prove zero dependency on production
+    console.log(pc.bold('\nStep 3: Disconnecting from upstream Flagsmith backend...'));
+    await mockFlagsmith.stop();
+    console.log(pc.yellow('✔ Upstream Flagsmith is now OFFLINE (Proving zero dependency on remote servers).'));
+
+    // Step 4: Boot BlackBox Replay Server
+    console.log(pc.bold('\nStep 4: Starting BlackBox Deterministic Replay Server...'));
+    const replayServer = new ReplayServer({
+      snapshot,
+      port: 8787,
+      host: '127.0.0.1',
+      silent: true,
+    });
+    const replayInfo = await replayServer.start();
+    console.log(pc.green(`✔ BlackBox Replay Server active on ${pc.bold(replayInfo.url)}`));
+
+    // Step 5: Run client application using real official Flagsmith SDK against Replay Server
+    console.log(pc.bold('\nStep 5: Testing application against Replay Server with official SDK...'));
+    const client = new Flagsmith({
+      environmentKey: 'local_replay_key',
+      apiUrl: replayInfo.url,
+    });
+
+    const flags = await client.getIdentityFlags('eur_customer_442');
+
+    const dynamicPricing = flags.isFeatureEnabled('dynamic_pricing');
+    const checkoutV2 = flags.isFeatureEnabled('checkout_v2');
+    const legacyTax = flags.isFeatureEnabled('legacy_tax_calculator');
+    const tierDiscountRaw = flags.getFeatureValue('tier_discount');
+
+    console.log(`  dynamic_pricing:        ${dynamicPricing ? pc.green('ENABLED') : pc.red('DISABLED')}`);
+    console.log(`  checkout_v2:            ${checkoutV2 ? pc.green('ENABLED') : pc.red('DISABLED')}`);
+    console.log(`  legacy_tax_calculator:  ${legacyTax ? pc.green('ENABLED') : pc.red('DISABLED')}`);
+    console.log(`  tier_discount config:   ${tierDiscountRaw}`);
+
+    console.log(pc.bold('\nStep 6: Executing Checkout Business Logic...'));
+    if (checkoutV2 && !legacyTax) {
+      console.log(pc.red(pc.bold('\n💥 BUG REPRODUCED DETERMINISTICALLY ON LOCALHOST!')));
+      console.log(
+        pc.red(
+          '  [Exception] Error: Missing EU VAT configuration for non-legacy tax engine in region \'EU\'!'
+        )
+      );
+      console.log(
+        pc.gray('  Root Cause: `checkout_v2` is ON and `legacy_tax_calculator` is OFF, exposing missing VAT remote config.')
+      );
+    }
+
+    await replayServer.stop();
+    console.log(pc.green('\n✔ Demo complete! Stopped replay server.'));
+    console.log(pc.bold(pc.cyan('\nSummary: BlackBox successfully captured, isolated, and replayed production state deterministically!\n')));
+  });
+
+program.parse(process.argv);

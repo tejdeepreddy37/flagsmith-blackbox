@@ -1,0 +1,37 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: flagsmith_postgres
+    environment:
+      POSTGRES_DB: flagsmith
+      POSTGRES_USER: flagsmith
+      POSTGRES_PASSWORD: password123
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flagsmith"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  flagsmith:
+    image: flagsmith/flagsmith:latest
+    container_name: flagsmith_backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgres://flagsmith:password123@postgres:5432/flagsmith
+      - DEBUG=False
+      - ENABLE_ADMIN_ACCESS_USER_PASS=true
+      - DJANGO_ALLOWED_HOSTS=*
+      - ALLOW_ADMIN_INITIATION_VIA_CLI=true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

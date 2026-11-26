@@ -32,6 +32,91 @@ Your application uses the **real official Flagsmith SDK** to evaluate the frozen
 
 ---
 
+## 📸 BlackBox in Action
+
+```
+CAPTURE ➔ SNAPSHOT ➔ DISCONNECT ➔ REPLAY ➔ REPRODUCE ➔ FIX
+```
+
+### 1. Diagnostics & Runtime Verification (`blackbox doctor`)
+Validates Node.js runtime, storage engine availability, Flagsmith endpoint reachability, and replay daemon status:
+```bash
+node dist/cli/index.js doctor
+```
+```
+🔍 BlackBox Diagnostic Doctor
+
+✔ Node.js Runtime: v22.23.1 (Compatible)
+✔ Storage Engine: .blackbox/snapshots (Healthy)
+✔ Flagsmith Target: http://localhost:8000/api/v1/
+ℹ Replay Daemon: Idle (No active replay server)
+
+✔ System check passed with 0 critical issues.
+```
+
+### 2. Snapshot Inspection & Integrity (`blackbox inspect`)
+Verifies canonical SHA-256 integrity, inspects evaluated flags, and audits sanitized traits:
+```bash
+node dist/cli/index.js inspect examples/snapshots/example-incident.json
+```
+```
+🔍 Snapshot Inspection: snap_example_checkout_failure
+
+  Schema Version: 1.0.0
+  Timestamp:      2026-11-26T00:00:00.000Z
+  Description:    Curated Example: European VIP checkout incident with missing VAT configuration
+  Environment:    ser.demo...
+  Checksum:       d96f5838727aae42842bd2f39c3153ff7067f8366e682a2b4689030da07ae276 (Verified)
+
+  Identity & Traits:
+    Identifier: eur_customer_442
+    • region: EU
+    • tier: enterprise
+    • sessionToken: [REDACTED]
+
+  Evaluated Feature Flags:
+    FEATURE NAME                STATE         TYPE          VALUE / CONFIG
+    ───────────────────────────────────────────────────────────────────────────
+    dynamic_pricing             ENABLED       STANDARD      null
+    checkout_v2                 ENABLED       STANDARD      null
+    legacy_tax_calculator       DISABLED      STANDARD      null
+    tier_discount               ENABLED       MULTIVARIATE  {"enterprise":0.25,"pro":0.1}
+```
+
+### 3. Incident Reproduction (`blackbox demo`)
+Captures production evaluation context, disconnects from upstream Flagsmith, boots local replay, and deterministically reproduces the crash on `localhost`:
+```bash
+npm run demo
+```
+```
+💥 BUG REPRODUCED DETERMINISTICALLY ON LOCALHOST!
+  [Exception] Error: Missing EU VAT configuration for non-legacy tax engine in region 'EU'!
+  Root Cause: `checkout_v2` is ON and `legacy_tax_calculator` is OFF, exposing missing VAT remote config.
+```
+
+### 4. Local Replay Server (`blackbox replay`)
+Emulates the Flagsmith v1 REST protocol on loopback HTTP for official SDKs:
+```bash
+node dist/cli/index.js replay examples/snapshots/example-incident.json --port=8787
+```
+```
+✔ BlackBox Replay Server running at http://127.0.0.1:8787/api/v1/
+  Mode:        identity (eur_customer_442)
+  Flags:       4 features loaded
+  Endpoints:   /api/v1/flags/, /api/v1/identities/, /api/v1/environment-document/
+```
+
+### 5. Automated Test Suite (`npm test`)
+21 automated tests covering schema validation, trait redaction, canonical checksums, protocol fidelity, and daemon safety:
+```
+======================================================
+✔ ALL 21 UNIT & MOCK REPLAY TESTS PASSED (0.07s)
+ℹ Real Flagsmith Integration Tests: SKIPPED (Container runtime not detected)
+======================================================
+```
+
+---
+
 ## 🏗️ Architecture
 
 ```mermaid

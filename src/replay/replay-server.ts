@@ -13,6 +13,8 @@ export interface ReplayServerStatus {
   port: number;
   host: string;
   snapshotId: string;
+  mode: 'environment' | 'identity';
+  capturedIdentity?: string;
   uptimeSeconds: number;
   requestCount: number;
   lastRequestTime?: string;
@@ -40,11 +42,25 @@ export class ReplayServer {
   }
 
   /**
-   * Builds protocol-compliant rawFlags array if missing from snapshot.
+   * Normalizes flags to conform to standard Flagsmith environment format:
+   * [{ id, feature: { id, name, type }, enabled, feature_state_value }]
    */
   private getStandardRawFlags(): any[] {
     if (Array.isArray(this.snapshot.evaluation.rawFlags) && this.snapshot.evaluation.rawFlags.length > 0) {
-      return this.snapshot.evaluation.rawFlags;
+      // Ensure each raw flag has standard structure
+      return this.snapshot.evaluation.rawFlags.map((item, idx) => {
+        const id = item.id || item.feature?.id || idx + 1;
+        const name = item.feature?.name || item.feature_name || (typeof item.feature === 'string' ? item.feature : 'unknown');
+        const type = item.feature?.type || 'STANDARD';
+        return {
+          id,
+          feature: { id, name, type },
+          feature_state_value: item.feature_state_value ?? item.value ?? null,
+          enabled: Boolean(item.enabled),
+          variant: item.variant || null,
+          reason: item.reason || 'REPLAY_SNAPSHOT',
+        };
+      });
     }
 
     return this.snapshot.evaluation.flags.map((f, index) => ({
@@ -54,7 +70,7 @@ export class ReplayServer {
         name: f.name,
         type: f.type || 'STANDARD',
       },
-      feature_state_value: f.value,
+      feature_state_value: f.value ?? null,
       enabled: f.enabled,
       variant: f.variant || null,
       reason: f.reason || 'REPLAY_SNAPSHOT',
@@ -62,7 +78,7 @@ export class ReplayServer {
   }
 
   /**
-   * Starts the HTTP server.
+   * Starts the HTTP server with port-in-use safety checks.
    */
   async start(): Promise<{ port: number; host: string; url: string }> {
     if (this.server) {
@@ -73,8 +89,16 @@ export class ReplayServer {
       this.startTime = Date.now();
       this.server = http.createServer((req, res) => this.handleRequest(req, res));
 
-      this.server.on('error', (err) => {
-        reject(err);
+      this.server.on('error', (err: any) => {
+        if (err.code === 'EADDRINUSE') {
+          reject(
+            new Error(
+              `Port ${this.port} is already in use by another process. Run with --port <other-port> or run 'blackbox stop' to stop any active daemon.`
+            )
+          );
+        } else {
+          reject(err);
+        }
       });
 
       this.server.listen(this.port, this.host, () => {
@@ -91,7 +115,7 @@ export class ReplayServer {
   }
 
   /**
-   * Stops the HTTP server.
+   * Stops the HTTP server cleanly.
    */
   async stop(): Promise<void> {
     if (!this.server) return;
@@ -110,6 +134,8 @@ export class ReplayServer {
       port: this.port,
       host: this.host,
       snapshotId: this.snapshot.id,
+      mode: this.snapshot.evaluation.mode,
+      capturedIdentity: this.snapshot.evaluation.identity?.identifier,
       uptimeSeconds: this.startTime ? Math.floor((Date.now() - this.startTime) / 1000) : 0,
       requestCount: this.requestCount,
       lastRequestTime: this.lastRequestTime,
@@ -157,7 +183,12 @@ export class ReplayServer {
     }
 
     // 1. Endpoint: GET /api/v1/flags/ (or /flags/)
-    if (pathname === '/api/v1/flags/' || pathname === '/flags/' || pathname === '/api/v1/flags' || pathname === '/flags') {
+    if (
+      pathname === '/api/v1/flags/' ||
+      pathname === '/flags/' ||
+      pathname === '/api/v1/flags' ||
+      pathname === '/flags'
+    ) {
       const rawFlags = this.getStandardRawFlags();
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(rawFlags));
@@ -172,13 +203,7 @@ export class ReplayServer {
       pathname === '/identities'
     ) {
       const rawFlags = this.getStandardRawFlags();
-      const identity = this.snapshot.evaluation.identity;
-      const traitsArray = identity?.traits
-        ? Object.entries(identity.traits).map(([k, v]) => ({
-            trait_key: k,
-            trait_value: v,
-          }))
-        : [];
+      const capturedIdentity = this.snapshot.evaluation.identity;
 
       if (req.method === 'POST') {
         let body = '';
@@ -187,17 +212,40 @@ export class ReplayServer {
         });
 
         req.on('end', () => {
-          let requestedIdentifier = identity?.identifier || 'replayed_user';
-          try {
-            if (body) {
+          let requestedIdentifier = capturedIdentity?.identifier || 'replayed_user';
+          let inputTraits: Record<string, any> = {};
+
+          if (body) {
+            try {
               const parsed = JSON.parse(body);
               if (parsed.identifier) {
                 requestedIdentifier = parsed.identifier;
               }
+              if (Array.isArray(parsed.traits)) {
+                for (const t of parsed.traits) {
+                  if (t && t.trait_key) inputTraits[t.trait_key] = t.trait_value;
+                }
+              }
+            } catch {
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ detail: 'Malformed JSON payload in request body' }));
+              return;
             }
-          } catch {
-            // Use default if body not JSON
           }
+
+          // Check if requested identity matches captured identity
+          const isCapturedIdentity = capturedIdentity && requestedIdentifier === capturedIdentity.identifier;
+          res.setHeader('X-BlackBox-Identity-Match', isCapturedIdentity ? 'true' : 'false');
+
+          // If captured identity matches, serve captured traits merged with inputs; otherwise serve inputs
+          const effectiveTraits = isCapturedIdentity
+            ? { ...capturedIdentity.traits, ...inputTraits }
+            : inputTraits;
+
+          const traitsArray = Object.entries(effectiveTraits).map(([k, v]) => ({
+            trait_key: k,
+            trait_value: v,
+          }));
 
           const responsePayload = {
             identifier: requestedIdentifier,
@@ -212,7 +260,17 @@ export class ReplayServer {
       }
 
       // GET with query string
-      const requestedIdentifier = url.searchParams.get('identifier') || identity?.identifier || 'replayed_user';
+      const requestedIdentifier = url.searchParams.get('identifier') || capturedIdentity?.identifier || 'replayed_user';
+      const isCapturedIdentity = capturedIdentity && requestedIdentifier === capturedIdentity.identifier;
+      res.setHeader('X-BlackBox-Identity-Match', isCapturedIdentity ? 'true' : 'false');
+
+      const traitsArray = isCapturedIdentity && capturedIdentity.traits
+        ? Object.entries(capturedIdentity.traits).map(([k, v]) => ({
+            trait_key: k,
+            trait_value: v,
+          }))
+        : [];
+
       const responsePayload = {
         identifier: requestedIdentifier,
         flags: rawFlags,
@@ -224,7 +282,29 @@ export class ReplayServer {
       return;
     }
 
-    // 3. Fallback / 404
+    // 3. Endpoint: GET /api/v1/environment-document/ (For SDKs in local evaluation mode)
+    if (
+      pathname === '/api/v1/environment-document/' ||
+      pathname === '/environment-document/' ||
+      pathname === '/api/v1/environment-document' ||
+      pathname === '/environment-document'
+    ) {
+      const rawFlags = this.getStandardRawFlags();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          api_key: this.snapshot.environment.keyPrefix,
+          feature_states: rawFlags,
+          project: {
+            id: 1,
+            name: 'blackbox-replayed-project',
+          },
+        })
+      );
+      return;
+    }
+
+    // 4. Fallback / 404
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({

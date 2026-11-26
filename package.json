@@ -10,6 +10,8 @@
     "build": "tsc",
     "start": "tsx src/cli/index.ts",
     "test": "tsx tests/run-all-tests.ts",
+    "test:unit": "tsx tests/run-all-tests.ts",
+    "test:integration": "tsx tests/integration/run-integration.ts",
     "demo": "tsx src/cli/index.ts demo"
   },
   "keywords": [

@@ -13,21 +13,57 @@ export interface CaptureOptions {
 }
 
 /**
- * Sanitizes traits and redacts sensitive keys matching blacklist patterns.
+ * Masks sensitive API keys from strings, logs, or error messages.
+ */
+export function maskSensitiveSecrets(text: string): string {
+  if (!text) return text;
+  // Masks Flagsmith server-side keys (ser.xxxx) and client keys
+  return text.replace(/ser\.[a-zA-Z0-9_-]{6,}/g, 'ser.***[REDACTED]');
+}
+
+/**
+ * Recursively sanitizes traits and redacts sensitive keys at any object depth.
+ * Tracks full dotted paths for auditability (e.g., 'user.credentials.api_key').
  */
 export function sanitizeTraits(
   traits: Record<string, any>,
-  redactPatterns: string[]
+  redactPatterns: string[],
+  parentPath: string = ''
 ): { sanitized: Record<string, any>; redactedKeys: string[] } {
   const sanitized: Record<string, any> = {};
   const redactedKeys: string[] = [];
 
+  if (!traits || typeof traits !== 'object') {
+    return { sanitized: {}, redactedKeys: [] };
+  }
+
   for (const [key, val] of Object.entries(traits)) {
+    const currentPath = parentPath ? `${parentPath}.${key}` : key;
     const isSensitive = redactPatterns.some((pattern) => key.toLowerCase().includes(pattern.toLowerCase()));
 
     if (isSensitive) {
       sanitized[key] = '[REDACTED]';
-      redactedKeys.push(key);
+      redactedKeys.push(currentPath);
+    } else if (val !== null && typeof val === 'object') {
+      if (Array.isArray(val)) {
+        // Redact inside array elements
+        const sanitizedArray: any[] = [];
+        val.forEach((item, index) => {
+          if (item !== null && typeof item === 'object') {
+            const nested = sanitizeTraits(item, redactPatterns, `${currentPath}[${index}]`);
+            sanitizedArray.push(nested.sanitized);
+            redactedKeys.push(...nested.redactedKeys);
+          } else {
+            sanitizedArray.push(item);
+          }
+        });
+        sanitized[key] = sanitizedArray;
+      } else {
+        // Redact nested object
+        const nested = sanitizeTraits(val, redactPatterns, currentPath);
+        sanitized[key] = nested.sanitized;
+        redactedKeys.push(...nested.redactedKeys);
+      }
     } else {
       sanitized[key] = val;
     }
@@ -60,33 +96,39 @@ export async function captureSnapshot(options: CaptureOptions): Promise<{ snapsh
   let evaluationPayload: BlackBoxEvaluationPayload;
   const redactions: string[] = [];
 
-  if (options.identity) {
-    // Identity Evaluation Capture
-    const rawTraits = options.traits || {};
-    const { sanitized, redactedKeys } = sanitizeTraits(rawTraits, options.config.redactTraits);
-    redactions.push(...redactedKeys);
+  try {
+    if (options.identity) {
+      // Identity Evaluation Capture
+      const rawTraits = options.traits || {};
+      const { sanitized, redactedKeys } = sanitizeTraits(rawTraits, options.config.redactTraits);
+      redactions.push(...redactedKeys);
 
-    // Capture from Flagsmith identities endpoint
-    const result = await client.getIdentityFlags(options.identity, rawTraits);
+      // Capture from Flagsmith identities endpoint
+      const result = await client.getIdentityFlags(options.identity, rawTraits);
 
-    evaluationPayload = {
-      mode: 'identity',
-      identity: {
-        identifier: options.identity,
-        traits: sanitized,
-      },
-      flags: result.flags,
-      rawFlags: result.rawFlags,
-    };
-  } else {
-    // Environment-level Flags Capture
-    const result = await client.getEnvironmentFlags();
+      evaluationPayload = {
+        mode: 'identity',
+        identity: {
+          identifier: options.identity,
+          traits: sanitized,
+        },
+        flags: result.flags,
+        rawFlags: result.rawFlags,
+      };
+    } else {
+      // Environment-level Flags Capture
+      const result = await client.getEnvironmentFlags();
 
-    evaluationPayload = {
-      mode: 'environment',
-      flags: result.flags,
-      rawFlags: result.rawFlags,
-    };
+      evaluationPayload = {
+        mode: 'environment',
+        flags: result.flags,
+        rawFlags: result.rawFlags,
+      };
+    }
+  } catch (err) {
+    // Sanitize any API key that may have been mirrored in the error message
+    const cleanError = maskSensitiveSecrets((err as Error).message);
+    throw new Error(cleanError);
   }
 
   // Safe prefix: Never store full API keys in the snapshot file

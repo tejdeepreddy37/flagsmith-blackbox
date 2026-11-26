@@ -2,10 +2,12 @@
 
 import { Command } from 'commander';
 import pc from 'picocolors';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
 import { loadConfig, initConfig } from '../core/config.js';
 import { FlagsmithClient } from '../adapter/flagsmith-client.js';
 import { SnapshotStorage } from '../snapshot/storage.js';
-import { captureSnapshot } from '../snapshot/capture.js';
+import { captureSnapshot, maskSensitiveSecrets } from '../snapshot/capture.js';
 import { ReplayServer } from '../replay/replay-server.js';
 import { ReplayDaemonManager } from '../replay/daemon.js';
 import { MockFlagsmithServer } from '../adapter/mock-flagsmith.js';
@@ -89,7 +91,7 @@ program
 
     // Check Replay Daemon Status
     const daemonManager = new ReplayDaemonManager();
-    const runningDaemon = daemonManager.getRunningDaemon();
+    const runningDaemon = await daemonManager.getRunningDaemon();
     if (runningDaemon) {
       console.log(`${pc.green('✔')} Replay Daemon: Running (PID ${runningDaemon.pid}) on port ${runningDaemon.port}`);
     } else {
@@ -154,7 +156,8 @@ program
 
       console.log(`\nNext step to replay: ${pc.bold(`blackbox replay ${snapshot.id}`)}\n`);
     } catch (err) {
-      console.error(pc.red(`\n✖ Capture failed: ${(err as Error).message}\n`));
+      const cleanMessage = maskSensitiveSecrets((err as Error).message);
+      console.error(pc.red(`\n✖ Capture failed: ${cleanMessage}\n`));
       process.exit(1);
     }
   });
@@ -287,7 +290,28 @@ program
     const port = Number(options.port) || config.replayPort;
     const host = options.host || config.replayHost;
     const snapshot = result.snapshot;
+    const daemonManager = new ReplayDaemonManager();
 
+    // Check if running in background daemon mode
+    if (options.background) {
+      try {
+        const cliEntrypoint = process.argv[1];
+        console.log(pc.cyan(`\nStarting BlackBox replay daemon in background...`));
+        const info = await daemonManager.startBackground(cliEntrypoint, snapshot.id, port, host);
+        console.log(pc.green(pc.bold(`✔ BlackBox Replay Daemon active!`)));
+        console.log(`  PID:       ${pc.bold(info.pid)}`);
+        console.log(`  Snapshot:  ${pc.bold(snapshot.id)}`);
+        console.log(`  Endpoint:  ${pc.cyan(`http://${host}:${port}/api/v1/`)}`);
+        console.log(`  Status:    http://${host}:${port}/blackbox/status`);
+        console.log(`  Stop with: ${pc.bold('blackbox stop')}\n`);
+        process.exit(0);
+      } catch (err) {
+        console.error(pc.red(`\n✖ Failed to start background daemon: ${(err as Error).message}\n`));
+        process.exit(1);
+      }
+    }
+
+    // Foreground Execution
     const server = new ReplayServer({
       snapshot,
       port,
@@ -296,6 +320,16 @@ program
 
     try {
       const info = await server.start();
+
+      // Record daemon info so 'blackbox stop' or 'blackbox doctor' can observe foreground server
+      daemonManager.saveDaemon({
+        pid: process.pid,
+        snapshotId: snapshot.id,
+        port,
+        host,
+        startedAt: new Date().toISOString(),
+      });
+
       console.log(pc.green(pc.bold(`\n✔ BlackBox Replay Server Active!`)));
       console.log(`  Snapshot:  ${pc.bold(snapshot.id)} (${snapshot.evaluation.flags.length} flags)`);
       console.log(`  Endpoint:  ${pc.cyan(info.url)}`);
@@ -308,13 +342,18 @@ program
       console.log(pc.gray('Press Ctrl+C to stop replay server.'));
 
       // Keep process alive in foreground
-      process.on('SIGINT', async () => {
+      const shutdown = async () => {
         console.log(pc.yellow('\nStopping BlackBox replay server...'));
+        daemonManager.clearPidFile();
         await server.stop();
         console.log(pc.green('✔ Replay server stopped.'));
         process.exit(0);
-      });
+      };
+
+      process.on('SIGINT', shutdown);
+      process.on('SIGTERM', shutdown);
     } catch (err) {
+      daemonManager.clearPidFile();
       console.error(pc.red(`\n✖ Failed to start replay server: ${(err as Error).message}\n`));
       process.exit(1);
     }
@@ -324,9 +363,9 @@ program
 program
   .command('stop')
   .description('Stop running background BlackBox replay daemon')
-  .action(() => {
+  .action(async () => {
     const daemon = new ReplayDaemonManager();
-    const result = daemon.stopDaemon();
+    const result = await daemon.stopDaemon();
     if (result.stopped) {
       console.log(pc.green(`✔ ${result.message}`));
     } else {
@@ -368,6 +407,9 @@ program
         region: 'EU',
         tier: 'enterprise',
         sessionToken: 'secret_jwt_token_to_redact',
+        profile: {
+          secret_api_key: 'sk_live_nested_token_must_be_redacted',
+        },
       },
       description: 'Incident #4092: EU VIP checkout crash',
     });

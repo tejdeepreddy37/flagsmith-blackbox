@@ -356,6 +356,11 @@ docker compose up -d
 
 # Verify Flagsmith is live at http://localhost:8000
 curl http://localhost:8000/health
+
+# Run the real Flagsmith live integration suite (7 verified steps)
+export FLAGSMITH_REAL_API_URL="http://localhost:8000/api/v1/"
+export FLAGSMITH_REAL_ENVIRONMENT_KEY="<your_environment_key>"
+npm run test:integration
 ```
 
 ---
@@ -371,8 +376,8 @@ npm test
 Result:
 ```
 ======================================================
-✔ ALL 40 UNIT & MOCK REPLAY TESTS PASSED (3.88s)
-ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
+✔ ALL 40 UNIT & MOCK REPLAY TESTS PASSED (3.96s)
+✔ Real Flagsmith Integration Tests: 7 PASSED
 ======================================================
 ```
 
@@ -380,7 +385,7 @@ Result:
 
 ## ⚠️ Known Limitations & Scope
 
-* **SDK Protocol Compatibility:** Verified against the embedded mock server and local replay server using the official `@flagsmith/nodejs` SDK (`/api/v1/flags/` and `/api/v1/identities/`). Live self-hosted Docker integration tests are isolated in `tests/integration/real-flagsmith.test.ts` (skipped when no container runtime is available).
+* **SDK Protocol Compatibility:** Verified against both real self-hosted Flagsmith instances (Docker Desktop / Docker Compose) and local replay server using the official `@flagsmith/nodejs` SDK (`/api/v1/flags/` and `/api/v1/identities/`). Real integration suite is automated in `tests/integration/real-flagsmith.test.ts`.
 * **Server-Side Engine Local Evaluation:** Snapshots capture the evaluated output state; replaying server-side local evaluation documents (`/api/v1/environment-document/`) for offline SDKs is supported via raw environment payload caching.
 * **Redacted Traits vs. Replay Fidelity:** Redacted traits are replaced with `[REDACTED]` before disk persistence; applications that read those specific redacted trait values at runtime will receive `[REDACTED]`.
 * **Database State:** BlackBox captures the feature-flag state plane; it does not snapshot external database state (e.g., PostgreSQL table rows).

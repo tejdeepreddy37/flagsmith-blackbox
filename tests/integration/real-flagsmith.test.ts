@@ -4,6 +4,8 @@ import { FlagsmithClient } from '../../src/adapter/flagsmith-client.js';
 import { captureSnapshot } from '../../src/snapshot/capture.js';
 import { ReplayServer } from '../../src/replay/replay-server.js';
 import { SnapshotStorage } from '../../src/snapshot/storage.js';
+import { diffSnapshots } from '../../src/investigation/diff.js';
+import { runRegressionTest } from '../../src/runner/test-runner.js';
 import { Flagsmith } from '@flagsmith/nodejs';
 
 export interface IntegrationTestResult {
@@ -113,7 +115,94 @@ export async function runRealFlagsmithIntegrationTests(): Promise<IntegrationTes
   });
 
   const flags = await sdk.getEnvironmentFlags();
-  assert.strictEqual(flags.getAllFlags().length, snapshot.evaluation.flags.length);
+  assert.strictEqual(flags.allFlags().length, snapshot.evaluation.flags.length);
+  assert.strictEqual(flags.isFeatureEnabled('new_checkout_flow'), true);
+  assert.strictEqual(flags.isFeatureEnabled('dark_mode'), false);
+  await sdk.close();
+  passed++;
+  console.log(pc.green('PASSED'));
+
+  // Real Integration Step 4: Identity capture from live Flagsmith with read-only flag
+  process.stdout.write('  • [Real Flagsmith] Identity capture with readOnly and traits verification... ');
+  const { snapshot: identitySnapshot } = await captureSnapshot({
+    config: {
+      flagsmithApiUrl: realApiUrl,
+      environmentKey: realEnvKey,
+      storageDir: '.blackbox/real-integration-snapshots',
+      replayPort: 8798,
+      replayHost: '127.0.0.1',
+      redactTraits: ['token', 'password', 'secret'],
+      strictChecksum: true,
+    },
+    identity: 'user_qa_1',
+    readOnly: true,
+    description: 'Real self-hosted Flagsmith identity capture',
+  });
+
+  assert.ok(identitySnapshot.id);
+  assert.strictEqual(identitySnapshot.evaluation.identity?.identifier, 'user_qa_1');
+  assert.ok(identitySnapshot.evaluation.flags.length >= 3);
+  passed++;
+  console.log(pc.green('PASSED'));
+
+  // Real Integration Step 5: Local replay of captured live identity
+  process.stdout.write('  • [Real Flagsmith] Replay and SDK evaluation of captured identity... ');
+  const identityReplayServer = new ReplayServer({
+    snapshot: identitySnapshot,
+    port: 8798,
+    host: '127.0.0.1',
+    silent: true,
+  });
+  const idReplayInfo = await identityReplayServer.start();
+
+  const idSdk = new Flagsmith({
+    environmentKey: 'local_replay_key',
+    apiUrl: idReplayInfo.url,
+  });
+
+  const idFlags = await idSdk.getIdentityFlags('user_qa_1');
+  assert.strictEqual(idFlags.isFeatureEnabled('new_checkout_flow'), true);
+  assert.strictEqual(idFlags.isFeatureEnabled('dark_mode'), false);
+  assert.strictEqual(idFlags.isFeatureEnabled('beta_search'), true);
+
+  await idSdk.close();
+  await identityReplayServer.stop();
+  passed++;
+  console.log(pc.green('PASSED'));
+
+  // Real Integration Step 6: Diff analysis between environment snapshot and identity snapshot with traits
+  process.stdout.write('  • [Real Flagsmith] Snapshot diffing between environment and identity captures... ');
+  const { snapshot: identityWithTraits } = await captureSnapshot({
+    config: {
+      flagsmithApiUrl: realApiUrl,
+      environmentKey: realEnvKey,
+      storageDir: '.blackbox/real-integration-snapshots',
+      replayPort: 8797,
+      replayHost: '127.0.0.1',
+      redactTraits: ['token', 'password', 'secret'],
+      strictChecksum: true,
+    },
+    identity: 'user_qa_2',
+    traits: { plan: 'enterprise', tier: 'premium' },
+    description: 'Real Flagsmith identity capture with traits',
+  });
+
+  const diffResult = diffSnapshots(snapshot, identityWithTraits);
+  assert.ok(diffResult.summary);
+  assert.strictEqual(diffResult.identical, false, 'Environment mode and identity mode with traits must not be identical');
+  assert.strictEqual(diffResult.summary.traitsAdded, 2);
+  passed++;
+  console.log(pc.green('PASSED'));
+
+  // Real Integration Step 7: Automated regression runner validation using live snapshot
+  process.stdout.write('  • [Real Flagsmith] Automated regression runner with real Flagsmith snapshot... ');
+  const regressionRes = await runRegressionTest({
+    snapshot,
+    command: 'node -e "process.exit(0);"',
+    strict: false,
+    silent: true,
+  });
+  assert.strictEqual(regressionRes.passed, true);
   passed++;
   console.log(pc.green('PASSED'));
 

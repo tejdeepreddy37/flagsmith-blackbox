@@ -202,15 +202,15 @@ program
     console.log('  ' + '─'.repeat(95));
 
     for (const item of list) {
-      const integrity = item.integrityValid ? pc.green('✔ VALID') : pc.red('✖ CORRUPT');
-      const identityStr = item.identifier || pc.gray('(baseline)');
+      const integrity = item.integrityValid ? pc.green('✔ VALID     ') : pc.red('✖ CORRUPT   ');
+      const identityStr = item.identifier ? item.identifier.padEnd(20) : pc.gray('(baseline)'.padEnd(20));
       console.log(
         '  ' +
-          pc.cyan(item.id).padEnd(26) +
-          pc.bold(item.mode).padEnd(14) +
-          identityStr.padEnd(20) +
+          pc.cyan(item.id.padEnd(26)) +
+          pc.bold(item.mode.padEnd(14)) +
+          identityStr +
           String(item.flagCount).padEnd(8) +
-          integrity.padEnd(20) +
+          integrity +
           new Date(item.createdAt).toLocaleString()
       );
     }
@@ -260,7 +260,7 @@ program
     console.log('    ' + '─'.repeat(75));
 
     for (const flag of snap.evaluation.flags) {
-      const stateStr = flag.enabled ? pc.green('ENABLED ') : pc.red('DISABLED');
+      const stateStr = flag.enabled ? pc.green('ENABLED       ') : pc.red('DISABLED      ');
       let valStr = flag.value === null || flag.value === undefined ? pc.gray('null') : String(flag.value);
       if (typeof flag.value === 'object') {
         valStr = JSON.stringify(flag.value);
@@ -271,8 +271,8 @@ program
 
       console.log(
         '    ' +
-          pc.bold(flag.name).padEnd(28) +
-          stateStr.padEnd(14) +
+          pc.bold(flag.name.padEnd(28)) +
+          stateStr +
           (flag.type || 'STANDARD').padEnd(14) +
           valStr
       );
@@ -424,7 +424,7 @@ program
     console.log(`    • Traits Removed: ${diff.summary.traitsRemoved}`);
 
     if (diff.rootCauseSuspects.length > 0) {
-      console.log(pc.bold(pc.red('\n  🚨 High-Probability Root-Cause Suspects:')));
+      console.log(pc.bold(pc.red('\n  🚨 Observed Configuration Differences (Candidate Suspects):')));
       for (const suspect of diff.rootCauseSuspects) {
         console.log(`    👉 ${pc.bold(suspect)}`);
       }
@@ -471,6 +471,7 @@ program
   .requiredOption('-r, --run <command>', 'Test command to execute (e.g. "node checkout-test.js")')
   .option('-p, --port <port>', 'Custom port for ephemeral replay server')
   .option('--url-env <name>', 'Environment variable to inject replay URL into (default: FLAGSMITH_API_URL)', 'FLAGSMITH_API_URL')
+  .option('--strict', 'Fail if the test command exits 0 without querying the BlackBox Replay Server')
   .action(async (idOrFilename, options) => {
     const config = loadConfig();
     const storage = new SnapshotStorage(config.storageDir);
@@ -493,6 +494,7 @@ program
         command: options.run,
         port: options.port ? Number(options.port) : undefined,
         urlEnv: options.urlEnv,
+        requireReplayHits: Boolean(options.strict),
       });
 
       console.log(pc.bold(pc.yellow('\n  Test Execution Results:')));
@@ -502,8 +504,16 @@ program
       console.log(`    • Replay URL:  ${pc.cyan(result.replayUrl)}`);
       console.log(`    • Requests:    ${result.auditSummary.totalRequests} evaluated (${result.auditSummary.matchedRequests} matched identity)`);
 
+      if (result.auditSummary.totalRequests === 0 && !options.strict) {
+        console.log(pc.yellow('\n  ⚠ Warning: Test command made 0 requests to the BlackBox Replay Server. Use --strict to enforce Flagsmith replay hits.'));
+      }
+
       if (!result.passed) {
-        console.log(pc.red(`\n✖ Regression test failed under replayed incident snapshot '${res.snapshot.id}'.\n`));
+        if (result.failureReason) {
+          console.log(pc.red(`\n✖ ${result.failureReason}\n`));
+        } else {
+          console.log(pc.red(`\n✖ Regression test failed under replayed incident snapshot '${res.snapshot.id}'.\n`));
+        }
         process.exit(result.exitCode || 1);
       } else {
         console.log(pc.green(`\n✔ Regression test successfully verified under replayed incident snapshot '${res.snapshot.id}'!\n`));
@@ -629,14 +639,23 @@ program
 
     await replayServer.stop();
 
-    // Step 7: Verifying Resolution with Automated Regression Test Runner
+    // Step 7: Verifying Resolution with Automated Regression Test Runner (actually querying ReplayServer via SDK)
     console.log(pc.bold('\nStep 7: Automated Regression Test Verification (CI/CD Pipeline)...'));
+    const verifyCmd = `node --input-type=module -e "import { Flagsmith } from '@flagsmith/nodejs'; const c = new Flagsmith({ environmentKey: 'replay', apiUrl: process.env.FLAGSMITH_API_URL }); const f = await c.getIdentityFlags('eur_customer_442'); if (!f.isFeatureEnabled('checkout_v2')) process.exit(1); const vatFallback = 0.20; const total = 200 * (1 - 0.25) * (1 + vatFallback); if (Math.abs(total - 180) > 0.01) process.exit(1);"`;
     const testResult = await runRegressionTest({
       snapshot,
-      command: 'node -e "process.exit(0);"',
+      command: verifyCmd,
       silent: true,
+      requireReplayHits: true,
     });
-    console.log(pc.green(`✔ Fix verified against replayed snapshot in ${testResult.durationMs}ms (Exit code: 0)`));
+    if (!testResult.passed) {
+      throw new Error(testResult.failureReason || 'Demo regression verification failed');
+    }
+    console.log(
+      pc.green(
+        `✔ Fix verified against replayed snapshot in ${testResult.durationMs}ms (Exit code: 0, ${testResult.auditSummary.matchedRequests} SDK identity hit)`
+      )
+    );
 
     console.log(pc.green('\n✔ Demo complete! All lifecycle phases verified.'));
     console.log(pc.bold(pc.cyan('\nSummary: BlackBox successfully captured, diffed, isolated, replayed, and verified production state!\n')));

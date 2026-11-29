@@ -109,10 +109,10 @@ node dist/cli/index.js replay examples/snapshots/example-incident.json --port=87
 ```
 
 ### 5. Automated Test Suite (`npm test`)
-21 automated tests covering schema validation, trait redaction, canonical checksums, protocol fidelity, and daemon safety:
+34 automated tests covering schema validation, trait redaction, canonical checksums, diffing, audit telemetry, regression runner, protocol fidelity, and daemon safety:
 ```
 ======================================================
-✔ ALL 21 UNIT & MOCK REPLAY TESTS PASSED (0.07s)
+✔ ALL 34 UNIT & MOCK REPLAY TESTS PASSED (0.49s)
 ℹ Real Flagsmith Integration Tests: SKIPPED (Container runtime not detected)
 ======================================================
 ```
@@ -370,7 +370,7 @@ npm test
 Result:
 ```
 ======================================================
-✔ ALL 28 UNIT & MOCK REPLAY TESTS PASSED (0.18s)
+✔ ALL 34 UNIT & MOCK REPLAY TESTS PASSED (0.49s)
 ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
 ======================================================
 ```

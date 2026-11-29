@@ -11,6 +11,7 @@ export interface RegressionTestOptions {
   urlEnv?: string;
   timeoutMs?: number;
   silent?: boolean;
+  requireReplayHits?: boolean;
 }
 
 export interface RegressionTestResult {
@@ -20,17 +21,17 @@ export interface RegressionTestResult {
   command: string;
   replayUrl: string;
   auditSummary: ReplayAuditSummary;
+  failureReason?: string;
 }
 
 /**
  * Executes an arbitrary test suite or application script under exact replayed incident conditions.
- * Automatically provisions an ephemeral ReplayServer, injects the FLAGSMITH_API_URL environment
- * variable into the child process, asserts exit code, and shuts down the replay server cleanly.
+ * Automatically provisions an ephemeral ReplayServer (port 0 OS-assigned by default), injects the
+ * FLAGSMITH_API_URL environment variable into the child process, asserts exit code, and shuts down cleanly.
  */
 export async function runRegressionTest(options: RegressionTestOptions): Promise<RegressionTestResult> {
   const host = options.host || '127.0.0.1';
-  // Use port 8790 or random port between 8800 and 8899 to avoid collisions
-  const port = options.port || (8800 + Math.floor(Math.random() * 99));
+  const port = options.port ?? 0; // 0 = OS-assigned collision-free ephemeral port
   const urlEnv = options.urlEnv || 'FLAGSMITH_API_URL';
   const timeoutMs = options.timeoutMs || 30000;
 
@@ -79,13 +80,22 @@ export async function runRegressionTest(options: RegressionTestOptions): Promise
     const durationMs = Date.now() - startTime;
     const auditSummary = server.getAuditTracker().getSummary(options.snapshot.evaluation.identity?.identifier);
 
+    let passed = exitCode === 0;
+    let failureReason: string | undefined;
+
+    if (passed && options.requireReplayHits && auditSummary.totalRequests === 0) {
+      passed = false;
+      failureReason = 'Strict mode: Test command exited 0 without making any requests to the BlackBox Replay Server.';
+    }
+
     return {
-      passed: exitCode === 0,
+      passed,
       exitCode,
       durationMs,
       command: options.command,
       replayUrl: replayInfo.url,
       auditSummary,
+      failureReason,
     };
   } finally {
     await server.stop();

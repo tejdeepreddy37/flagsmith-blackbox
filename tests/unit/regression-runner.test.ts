@@ -88,5 +88,51 @@ export async function runRegressionRunnerTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 4. Strict mode rejects test that never hits ReplayServer
+  {
+    process.stdout.write('  • Strict mode fails if command exits 0 without querying ReplayServer... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command: 'node -e "process.exit(0);"',
+      silent: true,
+      requireReplayHits: true,
+    });
+
+    assert.strictEqual(result.passed, false);
+    assert.ok(result.failureReason && result.failureReason.includes('0'));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 5. Timeout terminates hanging command and cleans up port
+  {
+    process.stdout.write('  • Regression runner enforces timeout and cleans up ephemeral port... ');
+    const timeoutPort = 8845;
+    let timedOut = false;
+    try {
+      await runRegressionTest({
+        snapshot: testSnapshot,
+        command: 'node -e "setTimeout(() => {}, 10000);"',
+        port: timeoutPort,
+        timeoutMs: 250,
+        silent: true,
+      });
+    } catch (err) {
+      timedOut = true;
+      assert.ok((err as Error).message.includes('timed out'));
+    }
+    assert.strictEqual(timedOut, true);
+
+    let connectionRefused = false;
+    try {
+      await fetch(`http://127.0.0.1:${timeoutPort}/health`, { signal: AbortSignal.timeout(500) });
+    } catch {
+      connectionRefused = true;
+    }
+    assert.strictEqual(connectionRefused, true, 'Port must be closed after timeout');
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

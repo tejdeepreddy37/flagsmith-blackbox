@@ -187,5 +187,19 @@ export async function runSecurityAndSchemaTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 9. Invalid Schema Version & Missing Fields Rejection
+  {
+    process.stdout.write('  • Rejection of unsupported schema versions and missing fields... ');
+    const invalidVersion = validateSnapshot({ schemaVersion: '9.9.9', id: 'snap_bad' });
+    assert.strictEqual(invalidVersion.valid, false);
+    assert.ok(invalidVersion.errors && invalidVersion.errors.length > 0);
+
+    const emptyPayload = validateSnapshot({});
+    assert.strictEqual(emptyPayload.valid, false);
+    assert.ok(emptyPayload.errors && emptyPayload.errors.length >= 3);
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

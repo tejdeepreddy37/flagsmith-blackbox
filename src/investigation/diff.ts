@@ -36,9 +36,26 @@ export interface SnapshotDiffResult {
 }
 
 /**
+ * Recursively canonicalizes values so object key ordering never causes false-positive diffs.
+ */
+function canonicalValue(val: any): any {
+  if (val === null || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map(canonicalValue);
+  const sorted: Record<string, any> = {};
+  for (const key of Object.keys(val).sort()) {
+    sorted[key] = canonicalValue(val[key]);
+  }
+  return sorted;
+}
+
+function areValuesEqual(a: any, b: any): boolean {
+  return JSON.stringify(canonicalValue(a)) === JSON.stringify(canonicalValue(b));
+}
+
+/**
  * Compares two BlackBox snapshots (e.g. Incident vs Baseline, or User A vs User B).
  * Produces structured diffs of flags, multivariate values, traits, and highlights
- * candidate flags that changed state or remote config.
+ * observed configuration differences (candidate suspects — correlation, not proven causality).
  */
 export function diffSnapshots(snapA: BlackBoxSnapshot, snapB: BlackBoxSnapshot): SnapshotDiffResult {
   const flagsA = new Map<string, BlackBoxFlag>(snapA.evaluation.flags.map((f) => [f.name, f]));
@@ -80,7 +97,7 @@ export function diffSnapshots(snapA: BlackBoxSnapshot, snapB: BlackBoxSnapshot):
       rootCauseSuspects.push(`Flag '${name}' missing in ${snapB.id}`);
     } else if (fA && fB) {
       const enabledDiff = fA.enabled !== fB.enabled;
-      const valueDiff = JSON.stringify(fA.value) !== JSON.stringify(fB.value);
+      const valueDiff = !areValuesEqual(fA.value, fB.value);
       const variantDiff = fA.variant !== fB.variant;
 
       if (enabledDiff || valueDiff || variantDiff) {
@@ -134,7 +151,7 @@ export function diffSnapshots(snapA: BlackBoxSnapshot, snapB: BlackBoxSnapshot):
       traitsRemoved++;
       traitDiffs.push({ key, type: 'REMOVED', valueBefore: valA });
     } else {
-      const changed = JSON.stringify(valA) !== JSON.stringify(valB);
+      const changed = !areValuesEqual(valA, valB);
       if (changed) {
         traitsChanged++;
         traitDiffs.push({ key, type: 'CHANGED', valueBefore: valA, valueAfter: valB });

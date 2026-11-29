@@ -142,10 +142,13 @@ export async function captureSnapshot(options: CaptureOptions): Promise<{ snapsh
 
   try {
     if (options.identity) {
-      // Identity Evaluation Capture
-      if (options.readOnly) {
+      // Automatically use non-mutating read-only GET when explicitly requested OR when no traits are provided
+      const hasTraits = options.traits && Object.keys(options.traits).length > 0;
+      const useReadOnly = Boolean(options.readOnly) || !hasTraits;
+
+      if (useReadOnly) {
         // Safe non-mutating capture of existing identity and traits from Flagsmith
-        const result = await client.getIdentityFlags(options.identity, undefined, true);
+        const result = await client.getIdentityFlags(options.identity, hasTraits ? options.traits : undefined, true);
         const { sanitized, redactedKeys } = sanitizeTraits(result.identity?.traits || {}, options.config.redactTraits);
         redactions.push(...redactedKeys);
 

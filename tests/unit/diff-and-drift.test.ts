@@ -165,5 +165,73 @@ export async function runDiffAndDriftTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 5. Key-order insensitivity in diffSnapshots
+  {
+    process.stdout.write('  • Diff engine ignores object key ordering differences in traits/configs... ');
+    const snapKeyOrderA = structuredClone(baseSnapshot);
+    const snapKeyOrderB = structuredClone(baseSnapshot);
+    snapKeyOrderA.evaluation.identity!.traits = { meta: { a: 1, b: 2 } };
+    snapKeyOrderB.evaluation.identity!.traits = { meta: { b: 2, a: 1 } };
+    const diff = diffSnapshots(snapKeyOrderA, snapKeyOrderB);
+    assert.strictEqual(diff.identical, true, 'Structurally identical nested objects must not report diff');
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 6. Concurrent Replay Requests & Environment-Document Audit
+  {
+    process.stdout.write('  • Concurrent replay requests (20 parallel) + environment-document audit... ');
+    const server = new ReplayServer({
+      snapshot: incidentSnapshot,
+      port: 0, // OS-assigned ephemeral port
+      host: '127.0.0.1',
+      silent: true,
+    });
+    const info = await server.start();
+    assert.ok(info.port > 0, 'OS-assigned port must be > 0');
+
+    const requests = Array.from({ length: 20 }, (_, i) =>
+      i % 2 === 0
+        ? fetch(`${info.url}identities/?identifier=user_incident`)
+        : fetch(`${info.url}environment-document/`)
+    );
+    const responses = await Promise.all(requests);
+    for (const r of responses) {
+      assert.strictEqual(r.status, 200);
+    }
+
+    const audit = server.getAuditTracker().getSummary();
+    assert.strictEqual(audit.totalRequests, 20);
+    assert.strictEqual(audit.matchedRequests, 20);
+
+    await server.stop();
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 7. Oversized POST Payload Rejection (HTTP 413)
+  {
+    process.stdout.write('  • Oversized POST payload (>1MB) rejected with HTTP 413... ');
+    const server = new ReplayServer({
+      snapshot: incidentSnapshot,
+      port: 0,
+      host: '127.0.0.1',
+      silent: true,
+    });
+    const info = await server.start();
+
+    const oversizedBody = JSON.stringify({ identifier: 'user_incident', padding: 'x'.repeat(1024 * 1024 + 100) });
+    const res = await fetch(`${info.url}identities/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: oversizedBody,
+    });
+    assert.strictEqual(res.status, 413);
+
+    await server.stop();
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

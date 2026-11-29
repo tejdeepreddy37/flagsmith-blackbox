@@ -110,6 +110,10 @@ export class ReplayServer {
       });
 
       this.server.listen(this.port, this.host, () => {
+        const addr = this.server?.address();
+        if (addr && typeof addr === 'object' && addr.port) {
+          this.port = addr.port;
+        }
         if (!this.silent) {
           console.log(`[BlackBox Replay] Serving snapshot '${this.snapshot.id}' at http://${this.host}:${this.port}/api/v1/`);
         }
@@ -123,12 +127,13 @@ export class ReplayServer {
   }
 
   /**
-   * Stops the HTTP server cleanly.
+   * Stops the HTTP server cleanly, closing keep-alive connections immediately.
    */
   async stop(): Promise<void> {
     if (!this.server) return;
 
     return new Promise((resolve) => {
+      this.server?.closeAllConnections?.();
       this.server?.close(() => {
         this.server = null;
         resolve();
@@ -231,12 +236,31 @@ export class ReplayServer {
       const capturedIdentity = this.snapshot.evaluation.identity;
 
       if (req.method === 'POST') {
+        const MAX_BODY_BYTES = 1024 * 1024; // 1MB limit to prevent memory exhaustion
         let body = '';
+        let aborted = false;
+
         req.on('data', (chunk) => {
+          if (aborted) return;
           body += chunk;
+          if (Buffer.byteLength(body, 'utf8') > MAX_BODY_BYTES) {
+            aborted = true;
+            this.auditTracker.record({
+              method: 'POST',
+              path: pathname,
+              identityMatched: false,
+              traitsProvided: [],
+              responseStatus: 413,
+              driftWarning: 'Request payload exceeded 1MB safety limit',
+            });
+            res.writeHead(413, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ detail: 'Payload too large (max 1MB)' }));
+            req.destroy();
+          }
         });
 
         req.on('end', () => {
+          if (aborted) return;
           let requestedIdentifier = capturedIdentity?.identifier || 'replayed_user';
           let inputTraits: Record<string, any> = {};
 
@@ -348,6 +372,14 @@ export class ReplayServer {
       pathname === '/environment-document'
     ) {
       const rawFlags = this.getStandardRawFlags();
+      this.auditTracker.record({
+        method: req.method || 'GET',
+        path: pathname,
+        identityMatched: true,
+        traitsProvided: [],
+        responseStatus: 200,
+      });
+
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({

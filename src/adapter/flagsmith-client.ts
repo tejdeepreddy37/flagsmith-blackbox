@@ -38,25 +38,29 @@ export class FlagsmithClient {
     this.timeoutMs = options.timeoutMs ?? 10000;
   }
 
+  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /**
    * Healthcheck: Tests connection to the Flagsmith endpoint.
    */
   async checkHealth(): Promise<{ reachable: boolean; status?: number; error?: string }> {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-
       // Check /flags/ endpoint with Environment Key
-      const res = await fetch(`${this.apiUrl}flags/`, {
+      const res = await this.fetchWithTimeout(`${this.apiUrl}flags/`, {
         method: 'GET',
         headers: {
           'X-Environment-Key': this.environmentKey,
           Accept: 'application/json',
         },
-        signal: controller.signal,
       });
-
-      clearTimeout(timer);
 
       if (res.ok) {
         return { reachable: true, status: res.status };
@@ -80,7 +84,7 @@ export class FlagsmithClient {
    * Fetches environment-level feature flags from Flagsmith (GET /api/v1/flags/).
    */
   async getEnvironmentFlags(): Promise<FlagsmithFetchResult> {
-    const res = await fetch(`${this.apiUrl}flags/`, {
+    const res = await this.fetchWithTimeout(`${this.apiUrl}flags/`, {
       method: 'GET',
       headers: {
         'X-Environment-Key': this.environmentKey,
@@ -128,7 +132,7 @@ export class FlagsmithClient {
       }
 
       // Safe non-mutating GET /api/v1/identities/?identifier=...
-      const res = await fetch(`${this.apiUrl}identities/?identifier=${encodeURIComponent(identifier)}`, {
+      const res = await this.fetchWithTimeout(`${this.apiUrl}identities/?identifier=${encodeURIComponent(identifier)}`, {
         method: 'GET',
         headers: {
           'X-Environment-Key': this.environmentKey,
@@ -180,7 +184,7 @@ export class FlagsmithClient {
         }))
       : [];
 
-    const res = await fetch(`${this.apiUrl}identities/`, {
+    const res = await this.fetchWithTimeout(`${this.apiUrl}identities/`, {
       method: 'POST',
       headers: {
         'X-Environment-Key': this.environmentKey,

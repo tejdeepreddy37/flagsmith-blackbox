@@ -77,7 +77,7 @@ function canonicalize(obj: any): any {
  * Normalizes JSON keys recursively before hashing to guarantee repeatable verification.
  * 
  * NOTE ON TRUST & SECURITY:
- * This checksum guarantees DATA INTEGRITY and detects accidental corruption or manual
+ * This checksum provides data integrity verification to detect accidental corruption or manual
  * file tampering. It is NOT an asymmetric cryptographic signature (PKI/PGP), meaning
  * anyone with write access to the filesystem can compute a new checksum. It is designed
  * to protect against accidental edits and corruption in transit.

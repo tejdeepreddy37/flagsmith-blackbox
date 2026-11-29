@@ -197,7 +197,7 @@ flowchart TD
                         │ Local App using @flagsmith/nodejs SDK   │
                         │ FLAGSMITH_API_URL=http://127.0.0.1:8787 │
                         │                                         │
-                        │ 👉 100% Deterministic Bug Reproduction  │
+                        │ 👉 Deterministic Incident Reproduction  │
                         └─────────────────────────────────────────┘
 ```
 
@@ -338,7 +338,11 @@ node dist/cli/index.js stop
 
 ## 🔒 Security & Safety Design
 
-1. **Read-Only Default Capture:** Environment captures and `--identity` captures without `--traits` (or with `--read-only`) strictly use HTTP `GET` and never modify upstream Flagsmith. *(Note: Passing `--traits` uses `POST /api/v1/identities/` per Flagsmith's REST API, which persists those traits upstream.)*
+1. **Capture Safety & Upstream Mutation Characteristics:**
+   - **Environment Captures:** Use HTTP `GET /api/v1/flags/`, reading current evaluation states without modifying flags.
+   - **Identity Capture without Traits (Default & `--read-only`):** Performs HTTP `GET /api/v1/identities/?identifier=...` without sending trait mutation payloads. Note that in Flagsmith's REST protocol, querying an identifier that does not yet exist may cause Flagsmith to register and persist that identity in its backend database.
+   - **Identity Capture with Traits:** Passing `--traits` uses HTTP `POST /api/v1/identities/` per Flagsmith's REST API design, which persists those traits upstream.
+   - *BlackBox is designed for safe diagnostic evaluation, but should not be described as universally mutation-free given Flagsmith's backend identity auto-registration and trait persistence behaviors.*
 2. **Best-Effort Trait Redaction:** Sensitive trait keys matching patterns like `password`, `token`, `secret`, `ssn`, `credit_card`, and `auth` are replaced with `[REDACTED]` prior to snapshot storage. *(If application logic depends on a redacted trait's original value during replay, replay fidelity for that trait is limited.)*
 3. **No Secret Key Storage:** Full API keys are never stored inside snapshot JSON files; only non-secret key prefixes are retained for reference, and `ser.*` keys / Bearer tokens are masked in error strings.
 4. **SHA-256 Integrity Verification:** Every snapshot includes a SHA-256 checksum computed over the canonical evaluation payload to detect accidental corruption or manual edits. *(Note: This is an integrity checksum, not an asymmetric PKI/PGP signature.)*

@@ -67,4 +67,4 @@
 
 ## Backup Plan (If Live Network/Port Issues Occur)
 1. If port `8787` is occupied, run `node dist/cli/index.js stop` or pass `--port=8790`.
-2. All commands above (`inspect`, `diff`, `test`, `demo`, `npm test`) run 100% offline with zero external network dependencies.
+2. All commands above (`inspect`, `diff`, `test`, `demo`, `npm test`) run offline with zero external network dependencies.

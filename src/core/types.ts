@@ -47,7 +47,7 @@ export interface BlackBoxEvaluationPayload {
   flags: BlackBoxFlag[];
   /**
    * Raw Flagsmith API v1 payload as returned by self-hosted Flagsmith.
-   * Preserved for 100% exact protocol compatibility when replaying to official SDKs.
+   * Preserved for protocol compatibility when replaying to official SDKs.
    */
   rawFlags: any[];
 }

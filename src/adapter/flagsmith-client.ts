@@ -162,7 +162,7 @@ export class FlagsmithClient {
 
   /**
    * Evaluates identity-level feature flags and traits from Flagsmith.
-   * If readOnly is true, uses GET /api/v1/identities/?identifier=... ensuring zero mutations in production.
+   * If readOnly is true, uses GET /api/v1/identities/?identifier=... to evaluate identity flags without sending trait mutation payloads.
    * If traits are provided without readOnly, uses POST /api/v1/identities/ to evaluate specific trait combinations.
    */
   async getIdentityFlags(

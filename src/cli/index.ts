@@ -20,7 +20,7 @@ const program = new Command();
 program
   .name('blackbox')
   .description('Deterministic feature-flag incident capture and local replay toolkit for self-hosted Flagsmith')
-  .version('1.0.1');
+  .version('1.0.2');
 
 // 1. blackbox init
 program
@@ -117,7 +117,7 @@ program
   .option('-k, --key <key>', 'Override Flagsmith environment key')
   .option('-u, --url <url>', 'Override Flagsmith API URL')
   .option('-d, --desc <description>', 'Optional human-readable description for the snapshot')
-  .option('--read-only', 'Safe capture of existing identity via GET /identities (guarantees zero production mutations)')
+  .option('--read-only', 'Query identity via GET /identities/?identifier=... without sending trait mutation payloads')
   .action(async (options) => {
     try {
       const config = loadConfig();

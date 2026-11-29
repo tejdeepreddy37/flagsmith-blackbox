@@ -206,8 +206,8 @@ flowchart TD
 ### 1. Installation & Build
 
 ```bash
-git clone https://github.com/flagsmith-blackbox/blackbox.git
-cd blackbox
+git clone https://github.com/tejdeepreddy37/flagsmith-blackbox.git
+cd flagsmith-blackbox
 npm install
 npm run build
 ```

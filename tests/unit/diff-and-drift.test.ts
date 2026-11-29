@@ -282,5 +282,45 @@ export async function runDiffAndDriftTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 9. Malformed upstream Flagsmith responses fail with clear protocol error
+  {
+    process.stdout.write('  • Malformed upstream Flagsmith responses throw clear protocol errors... ');
+    const http = await import('node:http');
+    const badServer = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ unexpected: 'object_instead_of_array' }));
+    });
+    await new Promise<void>((resolve) => badServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = badServer.address() as any;
+
+    const client = new FlagsmithClient({
+      apiUrl: `http://127.0.0.1:${addr.port}/api/v1/`,
+      environmentKey: 'ser.bad_key',
+    });
+
+    let envRejected = false;
+    try {
+      await client.getEnvironmentFlags();
+    } catch (err) {
+      envRejected = true;
+      assert.ok((err as Error).message.includes('Invalid Flagsmith response'));
+    }
+    assert.strictEqual(envRejected, true);
+
+    let idRejected = false;
+    try {
+      await client.getIdentityFlags('user_1', undefined, true);
+    } catch (err) {
+      idRejected = true;
+      assert.ok((err as Error).message.includes('Invalid Flagsmith response'));
+    }
+    assert.strictEqual(idRejected, true);
+
+    badServer.closeAllConnections?.();
+    await new Promise<void>((resolve) => badServer.close(() => resolve()));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

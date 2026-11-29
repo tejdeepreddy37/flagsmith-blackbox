@@ -164,13 +164,25 @@ export async function runReplayAndFidelityTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
-  // 6. Environment Document endpoint
+  // 6. Environment Document endpoint + real @flagsmith/nodejs local evaluation engine
   {
-    process.stdout.write('  • Environment document endpoint for local-evaluation SDKs... ');
+    process.stdout.write('  • Environment document endpoint with real @flagsmith/nodejs local evaluation... ');
     const docRes = await fetch(`${url}environment-document/`);
     assert.strictEqual(docRes.status, 200);
     const doc = (await docRes.json()) as any;
     assert.ok(doc.feature_states && doc.feature_states.length > 0);
+    assert.ok(doc.project?.organisation?.id === 1);
+
+    const localSdk = new Flagsmith({
+      environmentKey: 'ser.local_replay_key',
+      apiUrl: url,
+      enableLocalEvaluation: true,
+      environmentRefreshIntervalSeconds: 60,
+    });
+    const localFlags = await localSdk.getEnvironmentFlags();
+    assert.strictEqual(localFlags.isFeatureEnabled('dark_mode'), true);
+    assert.strictEqual(localFlags.getFeatureValue('rate_limit'), 1000);
+    await localSdk.close();
     passed++;
     console.log(pc.green('PASSED'));
   }

@@ -133,6 +133,7 @@ export async function captureSnapshot(options: CaptureOptions): Promise<{ snapsh
     environmentKey: envKey,
   });
 
+  const startTime = Date.now();
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
   const randSuffix = randomBytes(3).toString('hex');
@@ -218,6 +219,7 @@ export async function captureSnapshot(options: CaptureOptions): Promise<{ snapsh
       flagsmithApiUrl: options.config.flagsmithApiUrl,
       nodeVersion: process.version,
       platform: process.platform,
+      captureDurationMs: Date.now() - startTime,
     },
     evaluation: evaluationPayload,
     redactions,

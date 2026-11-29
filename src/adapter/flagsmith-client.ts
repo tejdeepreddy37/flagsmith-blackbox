@@ -97,7 +97,11 @@ export class FlagsmithClient {
       throw new Error(`Failed to fetch environment flags from Flagsmith [HTTP ${res.status}]: ${errText}`);
     }
 
-    const rawArray = (await res.json()) as any[];
+    const rawArray = await res.json();
+    if (!Array.isArray(rawArray)) {
+      throw new Error('Invalid Flagsmith response: expected an array of feature states from /flags/.');
+    }
+
     const parsedFlags: BlackBoxFlag[] = rawArray.map((item) => ({
       id: item.feature?.id ?? item.id,
       name: item.feature?.name ?? item.feature_name ?? 'unknown_flag',
@@ -111,6 +115,48 @@ export class FlagsmithClient {
     return {
       flags: parsedFlags,
       rawFlags: rawArray,
+    };
+  }
+
+  private parseIdentityPayload(
+    identifier: string,
+    data: any,
+    defaultReason: string,
+    fallbackTraits?: Record<string, any>
+  ): FlagsmithFetchResult {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.flags)) {
+      throw new Error('Invalid Flagsmith response: expected an identity object with a flags array from /identities/.');
+    }
+
+    const rawFlags = data.flags;
+    const parsedFlags: BlackBoxFlag[] = rawFlags.map((item: any) => ({
+      id: item.feature?.id ?? item.id,
+      name: item.feature?.name ?? item.feature_name ?? 'unknown_flag',
+      enabled: Boolean(item.enabled),
+      value: item.feature_state_value ?? null,
+      type: item.feature?.type ?? 'STANDARD',
+      variant: item.variant ?? null,
+      reason: item.reason ?? defaultReason,
+    }));
+
+    const parsedTraits: Record<string, any> = {};
+    if (Array.isArray(data.traits)) {
+      for (const t of data.traits) {
+        if (t && t.trait_key) {
+          parsedTraits[t.trait_key] = t.trait_value;
+        }
+      }
+    } else if (fallbackTraits) {
+      Object.assign(parsedTraits, fallbackTraits);
+    }
+
+    return {
+      flags: parsedFlags,
+      rawFlags,
+      identity: {
+        identifier,
+        traits: parsedTraits,
+      },
     };
   }
 
@@ -145,36 +191,8 @@ export class FlagsmithClient {
         throw new Error(`Failed to fetch identity flags in read-only mode [HTTP ${res.status}]: ${errText}`);
       }
 
-      const data = (await res.json()) as any;
-      const rawFlags = Array.isArray(data.flags) ? data.flags : [];
-
-      const parsedFlags: BlackBoxFlag[] = rawFlags.map((item: any) => ({
-        id: item.feature?.id ?? item.id,
-        name: item.feature?.name ?? item.feature_name ?? 'unknown_flag',
-        enabled: Boolean(item.enabled),
-        value: item.feature_state_value ?? null,
-        type: item.feature?.type ?? 'STANDARD',
-        variant: item.variant ?? null,
-        reason: item.reason ?? 'IDENTITY_EVALUATION',
-      }));
-
-      const parsedTraits: Record<string, any> = {};
-      if (Array.isArray(data.traits)) {
-        for (const t of data.traits) {
-          if (t && t.trait_key) {
-            parsedTraits[t.trait_key] = t.trait_value;
-          }
-        }
-      }
-
-      return {
-        flags: parsedFlags,
-        rawFlags,
-        identity: {
-          identifier,
-          traits: parsedTraits,
-        },
-      };
+      const data = await res.json();
+      return this.parseIdentityPayload(identifier, data, 'IDENTITY_EVALUATION');
     }
 
     const formattedTraits = traits
@@ -202,37 +220,7 @@ export class FlagsmithClient {
       throw new Error(`Failed to evaluate identity flags from Flagsmith [HTTP ${res.status}]: ${errText}`);
     }
 
-    const data = (await res.json()) as any;
-    const rawFlags = Array.isArray(data.flags) ? data.flags : [];
-
-    const parsedFlags: BlackBoxFlag[] = rawFlags.map((item: any) => ({
-      id: item.feature?.id ?? item.id,
-      name: item.feature?.name ?? item.feature_name ?? 'unknown_flag',
-      enabled: Boolean(item.enabled),
-      value: item.feature_state_value ?? null,
-      type: item.feature?.type ?? 'STANDARD',
-      variant: item.variant ?? null,
-      reason: item.reason ?? 'IDENTITY_OVERRIDE',
-    }));
-
-    const parsedTraits: Record<string, any> = {};
-    if (Array.isArray(data.traits)) {
-      for (const t of data.traits) {
-        if (t && t.trait_key) {
-          parsedTraits[t.trait_key] = t.trait_value;
-        }
-      }
-    } else if (traits) {
-      Object.assign(parsedTraits, traits);
-    }
-
-    return {
-      flags: parsedFlags,
-      rawFlags,
-      identity: {
-        identifier,
-        traits: parsedTraits,
-      },
-    };
+    const data = await res.json();
+    return this.parseIdentityPayload(identifier, data, 'IDENTITY_OVERRIDE', traits);
   }
 }

@@ -36,6 +36,7 @@ export const BlackBoxSourceMetaSchema = z.object({
   sdkPackage: z.string().optional(),
   nodeVersion: z.string().optional(),
   platform: z.string().optional(),
+  captureDurationMs: z.number().optional(),
 });
 
 export const BlackBoxEvaluationPayloadSchema = z.object({

@@ -375,7 +375,12 @@ export class ReplayServer {
       pathname === '/api/v1/environment-document' ||
       pathname === '/environment-document'
     ) {
-      const rawFlags = this.getStandardRawFlags();
+      const rawFlags = this.getStandardRawFlags().map((f, idx) => ({
+        ...f,
+        django_id: f.django_id ?? f.id ?? idx + 1,
+        featurestate_uuid: f.featurestate_uuid ?? `00000000-0000-0000-0000-${String(idx + 1).padStart(12, '0')}`,
+        multivariate_feature_state_values: f.multivariate_feature_state_values ?? [],
+      }));
       const modeMatches = this.snapshot.evaluation.mode === 'environment';
       this.auditTracker.record({
         method: req.method || 'GET',
@@ -388,14 +393,45 @@ export class ReplayServer {
           : undefined,
       });
 
+      const capturedIdentity = this.snapshot.evaluation.identity;
+      const identityOverrides =
+        this.snapshot.evaluation.mode === 'identity' && capturedIdentity
+          ? [
+              {
+                identifier: capturedIdentity.identifier,
+                environment_api_key: this.snapshot.environment.keyPrefix,
+                created_date: this.snapshot.createdAt,
+                identity_uuid: '00000000-0000-0000-0000-000000000001',
+                django_id: 1,
+                identity_traits: Object.entries(capturedIdentity.traits || {}).map(([k, v]) => ({
+                  trait_key: k,
+                  trait_value: v,
+                })),
+                identity_features: rawFlags,
+              },
+            ]
+          : [];
+
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
+          id: 1,
+          name: 'blackbox-replayed-environment',
           api_key: this.snapshot.environment.keyPrefix,
           feature_states: rawFlags,
+          identity_overrides: identityOverrides,
           project: {
             id: 1,
             name: 'blackbox-replayed-project',
+            hide_disabled_flags: false,
+            segments: [],
+            organisation: {
+              id: 1,
+              name: 'blackbox-replayed-org',
+              feature_analytics: false,
+              stop_serving_flags: false,
+              persist_trait_data: true,
+            },
           },
         })
       );
@@ -403,6 +439,14 @@ export class ReplayServer {
     }
 
     // 4. Fallback / 404
+    this.auditTracker.record({
+      method: req.method || 'GET',
+      path: pathname,
+      identityMatched: false,
+      traitsProvided: [],
+      responseStatus: 404,
+      driftWarning: `Unexpected 404 endpoint requested: ${pathname}`,
+    });
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({

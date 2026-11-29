@@ -154,5 +154,59 @@ export async function runRegressionRunnerTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 7. Case C: Strict mode fails on mixed 1 matched hit + 1 drifted miss
+  {
+    process.stdout.write('  • Case C: Strict mode fails when 1 hit is mixed with 1 drifted miss... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command:
+        'node --input-type=module -e "await fetch(process.env.FLAGSMITH_API_URL + \'identities/?identifier=test_client_user\'); await fetch(process.env.FLAGSMITH_API_URL + \'identities/?identifier=wrong_user\');"',
+      silent: true,
+      requireReplayHits: true,
+    });
+
+    assert.strictEqual(result.passed, false);
+    assert.strictEqual(result.auditSummary.matchedRequests, 1);
+    assert.strictEqual(result.auditSummary.driftedRequests, 1);
+    assert.ok(result.failureReason && result.failureReason.includes('Context drift'));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 8. Case F: Strict mode catches silent SDK defaultFlagHandler fallback on wrong URL
+  {
+    process.stdout.write('  • Case F: Strict mode catches silent SDK defaultFlagHandler fallback on wrong URL... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command:
+        'node --input-type=module -e "import { Flagsmith, DefaultFlag } from \'@flagsmith/nodejs\'; const c = new Flagsmith({ environmentKey: \'replay\', apiUrl: \'http://127.0.0.1:59998/api/v1/\', requestTimeoutSeconds: 1, defaultFlagHandler: (k) => new DefaultFlag(k, true, null) }); const f = await c.getIdentityFlags(\'test_client_user\'); if (!f.isFeatureEnabled(\'beta_access\')) process.exit(1);"',
+      silent: true,
+      requireReplayHits: true,
+    });
+
+    assert.strictEqual(result.passed, false, 'Strict mode must fail when SDK uses fallback defaults instead of hitting ReplayServer');
+    assert.strictEqual(result.auditSummary.totalRequests, 0);
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 9. Case K: Unexpected 404 endpoint hit recorded as drift & rejected in strict mode
+  {
+    process.stdout.write('  • Case K: Unexpected 404 endpoint recorded as drift and fails strict mode... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command:
+        'node --input-type=module -e "await fetch(process.env.FLAGSMITH_API_URL + \'identities/?identifier=test_client_user\'); await fetch(process.env.FLAGSMITH_API_URL + \'unknown-route/\');"',
+      silent: true,
+      requireReplayHits: true,
+    });
+
+    assert.strictEqual(result.passed, false);
+    assert.strictEqual(result.auditSummary.matchedRequests, 1);
+    assert.strictEqual(result.auditSummary.driftedRequests, 1);
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

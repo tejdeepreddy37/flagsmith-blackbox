@@ -38,6 +38,7 @@ export interface BlackBoxSourceMeta {
   sdkPackage?: string;
   nodeVersion?: string;
   platform?: string;
+  captureDurationMs?: number;
 }
 
 export interface BlackBoxEvaluationPayload {

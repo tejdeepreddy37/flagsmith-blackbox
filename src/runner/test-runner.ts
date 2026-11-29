@@ -90,6 +90,9 @@ export async function runRegressionTest(options: RegressionTestOptions): Promise
       } else if (auditSummary.matchedRequests === 0) {
         passed = false;
         failureReason = `Strict mode: Test command made ${auditSummary.totalRequests} request(s), but 0 matched the snapshot context (identity/mode drift detected).`;
+      } else if (auditSummary.driftedRequests > 0) {
+        passed = false;
+        failureReason = `Strict mode: Context drift detected (${auditSummary.driftedRequests} unmatched/drifted request(s) out of ${auditSummary.totalRequests}). All replay evaluations must match the snapshot context.`;
       }
     }
 

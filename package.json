@@ -1,6 +1,6 @@
 {
   "name": "flagsmith-blackbox",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Deterministic feature-flag incident capture and local replay toolkit for self-hosted Flagsmith",
   "type": "module",
   "bin": {

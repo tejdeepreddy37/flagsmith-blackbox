@@ -1,0 +1,100 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "snap_baseline_production",
+  "createdAt": "2026-11-26T00:00:00.000Z",
+  "description": "Pre-Incident Baseline: Standard production environment flags prior to checkout_v2 rollout",
+  "environment": {
+    "keyPrefix": "ser.demo..."
+  },
+  "source": {
+    "capturedBy": "cli",
+    "clientVersion": "1.0.0",
+    "flagsmithApiUrl": "http://localhost:8000/api/v1/"
+  },
+  "evaluation": {
+    "mode": "environment",
+    "flags": [
+      {
+        "id": 101,
+        "name": "dynamic_pricing",
+        "enabled": true,
+        "value": null,
+        "type": "STANDARD",
+        "variant": null,
+        "reason": "DEFAULT"
+      },
+      {
+        "id": 102,
+        "name": "checkout_v2",
+        "enabled": false,
+        "value": null,
+        "type": "STANDARD",
+        "variant": null,
+        "reason": "DEFAULT"
+      },
+      {
+        "id": 103,
+        "name": "legacy_tax_calculator",
+        "enabled": true,
+        "value": null,
+        "type": "STANDARD",
+        "variant": null,
+        "reason": "DEFAULT"
+      },
+      {
+        "id": 104,
+        "name": "tier_discount",
+        "enabled": true,
+        "value": "{\"enterprise\":0.25,\"pro\":0.1}",
+        "type": "MULTIVARIATE",
+        "variant": "variant_b",
+        "reason": "DEFAULT"
+      }
+    ],
+    "rawFlags": [
+      {
+        "id": 101,
+        "feature": {
+          "id": 101,
+          "name": "dynamic_pricing",
+          "type": "STANDARD"
+        },
+        "enabled": true,
+        "feature_state_value": null
+      },
+      {
+        "id": 102,
+        "feature": {
+          "id": 102,
+          "name": "checkout_v2",
+          "type": "STANDARD"
+        },
+        "enabled": false,
+        "feature_state_value": null
+      },
+      {
+        "id": 103,
+        "feature": {
+          "id": 103,
+          "name": "legacy_tax_calculator",
+          "type": "STANDARD"
+        },
+        "enabled": true,
+        "feature_state_value": null
+      },
+      {
+        "id": 104,
+        "feature": {
+          "id": 104,
+          "name": "tier_discount",
+          "type": "MULTIVARIATE"
+        },
+        "enabled": true,
+        "feature_state_value": "{\"enterprise\":0.25,\"pro\":0.1}",
+        "variant": "variant_b"
+      }
+    ]
+  },
+  "redactions": [],
+  "checksum": "6c5bbef5aaf5a339519f2b52ee11d6ffbfe4c40db9a5c1e07efc45a73de7417d"
+}

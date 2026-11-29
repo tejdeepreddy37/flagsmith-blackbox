@@ -1,5 +1,6 @@
 import http from 'node:http';
 import type { BlackBoxSnapshot } from '../core/types.js';
+import { ReplayAuditTracker, type ReplayAuditSummary } from '../investigation/audit.js';
 
 export interface ReplayServerOptions {
   snapshot: BlackBoxSnapshot;
@@ -19,6 +20,7 @@ export interface ReplayServerStatus {
   uptimeSeconds: number;
   requestCount: number;
   lastRequestTime?: string;
+  auditSummary?: ReplayAuditSummary;
 }
 
 /**
@@ -34,12 +36,17 @@ export class ReplayServer {
   private startTime: number = 0;
   private requestCount: number = 0;
   private lastRequestTime?: string;
+  private auditTracker: ReplayAuditTracker = new ReplayAuditTracker();
 
   constructor(options: ReplayServerOptions) {
     this.snapshot = options.snapshot;
     this.port = options.port ?? 8787;
     this.host = options.host ?? '127.0.0.1';
     this.silent = options.silent ?? false;
+  }
+
+  getAuditTracker(): ReplayAuditTracker {
+    return this.auditTracker;
   }
 
   /**
@@ -141,6 +148,7 @@ export class ReplayServer {
       uptimeSeconds: this.startTime ? Math.floor((Date.now() - this.startTime) / 1000) : 0,
       requestCount: this.requestCount,
       lastRequestTime: this.lastRequestTime,
+      auditSummary: this.auditTracker.getSummary(this.snapshot.evaluation.identity?.identifier),
     };
   }
 
@@ -172,6 +180,13 @@ export class ReplayServer {
       return;
     }
 
+    if (pathname === '/blackbox/audit') {
+      const summary = this.auditTracker.getSummary(this.snapshot.evaluation.identity?.identifier);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(summary, null, 2));
+      return;
+    }
+
     if (pathname === '/blackbox/snapshot') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(this.snapshot, null, 2));
@@ -192,6 +207,14 @@ export class ReplayServer {
       pathname === '/flags'
     ) {
       const rawFlags = this.getStandardRawFlags();
+      this.auditTracker.record({
+        method: req.method || 'GET',
+        path: pathname,
+        identityMatched: true,
+        traitsProvided: [],
+        responseStatus: 200,
+      });
+
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(rawFlags));
       return;
@@ -229,6 +252,15 @@ export class ReplayServer {
                 }
               }
             } catch {
+              this.auditTracker.record({
+                method: 'POST',
+                path: pathname,
+                requestedIdentifier,
+                identityMatched: false,
+                traitsProvided: [],
+                responseStatus: 400,
+                driftWarning: 'Malformed JSON payload in request body',
+              });
               res.writeHead(400, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ detail: 'Malformed JSON payload in request body' }));
               return;
@@ -236,11 +268,23 @@ export class ReplayServer {
           }
 
           // Check if requested identity matches captured identity
-          const isCapturedIdentity = capturedIdentity && requestedIdentifier === capturedIdentity.identifier;
+          const isCapturedIdentity = Boolean(capturedIdentity && requestedIdentifier === capturedIdentity.identifier);
           res.setHeader('X-BlackBox-Identity-Match', isCapturedIdentity ? 'true' : 'false');
 
+          this.auditTracker.record({
+            method: 'POST',
+            path: pathname,
+            requestedIdentifier,
+            identityMatched: isCapturedIdentity,
+            traitsProvided: Object.keys(inputTraits),
+            responseStatus: 200,
+            driftWarning: !isCapturedIdentity
+              ? `Identity drift: requested '${requestedIdentifier}' but snapshot captured '${capturedIdentity?.identifier || 'none'}'`
+              : undefined,
+          });
+
           // If captured identity matches, serve captured traits merged with inputs; otherwise serve inputs
-          const effectiveTraits = isCapturedIdentity
+          const effectiveTraits = (isCapturedIdentity && capturedIdentity)
             ? { ...capturedIdentity.traits, ...inputTraits }
             : inputTraits;
 
@@ -263,10 +307,22 @@ export class ReplayServer {
 
       // GET with query string
       const requestedIdentifier = url.searchParams.get('identifier') || capturedIdentity?.identifier || 'replayed_user';
-      const isCapturedIdentity = capturedIdentity && requestedIdentifier === capturedIdentity.identifier;
+      const isCapturedIdentity = Boolean(capturedIdentity && requestedIdentifier === capturedIdentity.identifier);
       res.setHeader('X-BlackBox-Identity-Match', isCapturedIdentity ? 'true' : 'false');
 
-      const traitsArray = isCapturedIdentity && capturedIdentity.traits
+      this.auditTracker.record({
+        method: 'GET',
+        path: pathname,
+        requestedIdentifier,
+        identityMatched: isCapturedIdentity,
+        traitsProvided: [],
+        responseStatus: 200,
+        driftWarning: !isCapturedIdentity
+          ? `Identity drift: requested '${requestedIdentifier}' but snapshot captured '${capturedIdentity?.identifier || 'none'}'`
+          : undefined,
+      });
+
+      const traitsArray = (isCapturedIdentity && capturedIdentity && capturedIdentity.traits)
         ? Object.entries(capturedIdentity.traits).map(([k, v]) => ({
             trait_key: k,
             trait_value: v,

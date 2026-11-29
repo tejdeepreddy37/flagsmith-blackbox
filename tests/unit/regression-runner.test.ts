@@ -1,0 +1,92 @@
+import assert from 'node:assert';
+import pc from 'picocolors';
+import { runRegressionTest } from '../../src/runner/test-runner.js';
+import type { BlackBoxSnapshot } from '../../src/core/types.js';
+
+export async function runRegressionRunnerTests(): Promise<number> {
+  console.log(pc.bold(pc.cyan('\n--- Suite 6: Automated Regression Runner & Ephemeral Replay ---')));
+  let passed = 0;
+
+  const testSnapshot: BlackBoxSnapshot = {
+    schemaVersion: '1.0.0',
+    id: 'snap_runner_test_01',
+    createdAt: new Date().toISOString(),
+    environment: { keyPrefix: 'ser.runner...' },
+    source: {
+      capturedBy: 'test-harness',
+      clientVersion: '1.0.0',
+      flagsmithApiUrl: 'http://localhost:8000/api/v1/',
+    },
+    evaluation: {
+      mode: 'identity',
+      identity: {
+        identifier: 'test_client_user',
+        traits: { plan: 'enterprise' },
+      },
+      flags: [
+        { name: 'beta_access', enabled: true, value: null },
+      ],
+      rawFlags: [],
+    },
+    redactions: [],
+    checksum: 'chk_dummy_runner',
+  };
+
+  // 1. Successful regression test execution
+  {
+    process.stdout.write('  • Executing successful test command with injected FLAGSMITH_API_URL... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command: 'node -e "if (!process.env.FLAGSMITH_API_URL) process.exit(1); process.exit(0);"',
+      silent: true,
+    });
+
+    assert.strictEqual(result.passed, true);
+    assert.strictEqual(result.exitCode, 0);
+    assert.ok(result.replayUrl.includes('http://127.0.0.1:'));
+    assert.ok(result.durationMs >= 0);
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 2. Failing regression test detection
+  {
+    process.stdout.write('  • Detecting failing regression test command and reporting exit code... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command: 'node -e "process.exit(42);"',
+      silent: true,
+    });
+
+    assert.strictEqual(result.passed, false);
+    assert.strictEqual(result.exitCode, 42);
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 3. Ephemeral server cleanup
+  {
+    process.stdout.write('  • Verifying ephemeral replay server port is cleanly freed after test... ');
+    const ephemeralPort = 8844;
+    await runRegressionTest({
+      snapshot: testSnapshot,
+      command: 'node -e "process.exit(0);"',
+      port: ephemeralPort,
+      silent: true,
+    });
+
+    // Attempt to connect immediately to verify port is closed
+    let connectionRefused = false;
+    try {
+      await fetch(`http://127.0.0.1:${ephemeralPort}/health`, { signal: AbortSignal.timeout(500) });
+    } catch {
+      connectionRefused = true;
+    }
+
+    assert.strictEqual(connectionRefused, true, 'Port must be closed after runRegressionTest');
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  return passed;
+}

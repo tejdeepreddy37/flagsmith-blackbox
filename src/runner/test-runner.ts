@@ -1,0 +1,93 @@
+import { spawn } from 'node:child_process';
+import { ReplayServer } from '../replay/replay-server.js';
+import type { BlackBoxSnapshot } from '../core/types.js';
+import type { ReplayAuditSummary } from '../investigation/audit.js';
+
+export interface RegressionTestOptions {
+  snapshot: BlackBoxSnapshot;
+  command: string;
+  port?: number;
+  host?: string;
+  urlEnv?: string;
+  timeoutMs?: number;
+  silent?: boolean;
+}
+
+export interface RegressionTestResult {
+  passed: boolean;
+  exitCode: number;
+  durationMs: number;
+  command: string;
+  replayUrl: string;
+  auditSummary: ReplayAuditSummary;
+}
+
+/**
+ * Executes an arbitrary test suite or application script under exact replayed incident conditions.
+ * Automatically provisions an ephemeral ReplayServer, injects the FLAGSMITH_API_URL environment
+ * variable into the child process, asserts exit code, and shuts down the replay server cleanly.
+ */
+export async function runRegressionTest(options: RegressionTestOptions): Promise<RegressionTestResult> {
+  const host = options.host || '127.0.0.1';
+  // Use port 8790 or random port between 8800 and 8899 to avoid collisions
+  const port = options.port || (8800 + Math.floor(Math.random() * 99));
+  const urlEnv = options.urlEnv || 'FLAGSMITH_API_URL';
+  const timeoutMs = options.timeoutMs || 30000;
+
+  const server = new ReplayServer({
+    snapshot: options.snapshot,
+    port,
+    host,
+    silent: true,
+  });
+
+  const replayInfo = await server.start();
+  const startTime = Date.now();
+
+  try {
+    const childEnv = {
+      ...process.env,
+      [urlEnv]: replayInfo.url,
+      FLAGSMITH_ENVIRONMENT_KEY: 'blackbox_replay_key',
+      BLACKBOX_REPLAY_ACTIVE: 'true',
+      BLACKBOX_SNAPSHOT_ID: options.snapshot.id,
+    };
+
+    const exitCode = await new Promise<number>((resolve, reject) => {
+      const child = spawn(options.command, {
+        shell: true,
+        env: childEnv,
+        stdio: options.silent ? 'ignore' : 'inherit',
+      });
+
+      const timer = setTimeout(() => {
+        child.kill('SIGTERM');
+        reject(new Error(`Regression test timed out after ${timeoutMs}ms: '${options.command}'`));
+      }, timeoutMs);
+
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        resolve(code ?? 1);
+      });
+    });
+
+    const durationMs = Date.now() - startTime;
+    const auditSummary = server.getAuditTracker().getSummary(options.snapshot.evaluation.identity?.identifier);
+
+    return {
+      passed: exitCode === 0,
+      exitCode,
+      durationMs,
+      command: options.command,
+      replayUrl: replayInfo.url,
+      auditSummary,
+    };
+  } finally {
+    await server.stop();
+  }
+}

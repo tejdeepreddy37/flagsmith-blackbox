@@ -6,13 +6,15 @@
 ```
 Capture a feature-flag state.
 Freeze it into a verifiable snapshot.
+Diff against baseline to identify flipped flags.
 Disconnect from the original environment.
 Replay the incident locally.
 Reproduce the bug.
 Fix it.
+Verify automatically in CI/CD.
 ```
 
-**`CAPTURE` ➔ `SNAPSHOT` ➔ `DISCONNECT` ➔ `REPLAY` ➔ `REPRODUCE` ➔ `FIX`**
+**`CAPTURE` ➔ `SNAPSHOT` ➔ `DIFF` ➔ `DISCONNECT` ➔ `REPLAY` ➔ `REPRODUCE` ➔ `FIX` ➔ `VERIFY`**
 
 ---
 
@@ -290,6 +292,41 @@ node dist/cli/index.js replay snap_20261126_095943 --port=8787
 node dist/cli/index.js replay examples/snapshots/example-incident.json --port=8787
 ```
 
+### `blackbox diff <snapshotA> <snapshotB>`
+Compares two snapshots (e.g. Baseline vs Incident, or User A vs User B) to identify flipped flags, multivariate value changes, trait differences, and high-probability root-cause suspects:
+
+```bash
+# Compare pre-incident baseline with incident snapshot:
+node dist/cli/index.js diff examples/snapshots/baseline-environment.json examples/snapshots/example-incident.json
+```
+
+Output:
+```
+🔍 Snapshot Diff & Root-Cause Analysis
+
+  Base (A):    snap_baseline_production (baseline)
+  Target (B):  snap_example_checkout_failure (eur_customer_442)
+  Identical:   NO (Context drift detected)
+
+  🚨 High-Probability Root-Cause Suspects:
+    👉 Flag 'checkout_v2' state flipped: DISABLED ➔ ENABLED
+    👉 Flag 'legacy_tax_calculator' state flipped: ENABLED ➔ DISABLED
+
+  Feature Flag Delta:
+    ~ checkout_v2:
+        state:   DISABLED ➔ ENABLED
+    ~ legacy_tax_calculator:
+        state:   ENABLED ➔ DISABLED
+```
+
+### `blackbox test <snapshot> --run "<command>"`
+Executes an arbitrary test command against an ephemeral ReplayServer in CI/CD pipelines. Automatically provisions the replay server, injects `FLAGSMITH_API_URL`, verifies the test, and cleans up:
+
+```bash
+# Run automated regression test against frozen incident state:
+node dist/cli/index.js test examples/snapshots/example-incident.json --run "node -e 'process.exit(0)'"
+```
+
 ### `blackbox stop`
 Stops any running background BlackBox replay daemon.
 
@@ -333,7 +370,7 @@ npm test
 Result:
 ```
 ======================================================
-✔ ALL 21 UNIT & MOCK REPLAY TESTS PASSED (0.10s)
+✔ ALL 28 UNIT & MOCK REPLAY TESTS PASSED (0.18s)
 ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
 ======================================================
 ```

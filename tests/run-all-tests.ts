@@ -2,6 +2,8 @@ import pc from 'picocolors';
 import { runSecurityAndSchemaTests } from './unit/security-and-schema.test.js';
 import { runReplayAndFidelityTests } from './unit/replay-and-fidelity.test.js';
 import { runCheckoutDemoTests } from './unit/checkout-demo.test.js';
+import { runDiffAndDriftTests } from './unit/diff-and-drift.test.js';
+import { runRegressionRunnerTests } from './unit/regression-runner.test.js';
 import { runRealFlagsmithIntegrationTests } from './integration/real-flagsmith.test.js';
 
 async function main() {
@@ -21,6 +23,12 @@ async function main() {
 
     const s3 = await runCheckoutDemoTests();
     totalUnitPassed += s3;
+
+    const s5 = await runDiffAndDriftTests();
+    totalUnitPassed += s5;
+
+    const s6 = await runRegressionRunnerTests();
+    totalUnitPassed += s6;
 
     const s4 = await runRealFlagsmithIntegrationTests();
 

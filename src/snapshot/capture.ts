@@ -10,6 +10,7 @@ export interface CaptureOptions {
   identity?: string;
   traits?: Record<string, any>;
   description?: string;
+  readOnly?: boolean;
 }
 
 /**
@@ -142,22 +143,39 @@ export async function captureSnapshot(options: CaptureOptions): Promise<{ snapsh
   try {
     if (options.identity) {
       // Identity Evaluation Capture
-      const rawTraits = options.traits || {};
-      const { sanitized, redactedKeys } = sanitizeTraits(rawTraits, options.config.redactTraits);
-      redactions.push(...redactedKeys);
+      if (options.readOnly) {
+        // Safe non-mutating capture of existing identity and traits from Flagsmith
+        const result = await client.getIdentityFlags(options.identity, undefined, true);
+        const { sanitized, redactedKeys } = sanitizeTraits(result.identity?.traits || {}, options.config.redactTraits);
+        redactions.push(...redactedKeys);
 
-      // Capture from Flagsmith identities endpoint
-      const result = await client.getIdentityFlags(options.identity, rawTraits);
+        evaluationPayload = {
+          mode: 'identity',
+          identity: {
+            identifier: options.identity,
+            traits: sanitized,
+          },
+          flags: result.flags,
+          rawFlags: result.rawFlags,
+        };
+      } else {
+        const rawTraits = options.traits || {};
+        const { sanitized, redactedKeys } = sanitizeTraits(rawTraits, options.config.redactTraits);
+        redactions.push(...redactedKeys);
 
-      evaluationPayload = {
-        mode: 'identity',
-        identity: {
-          identifier: options.identity,
-          traits: sanitized,
-        },
-        flags: result.flags,
-        rawFlags: result.rawFlags,
-      };
+        // Capture from Flagsmith identities endpoint
+        const result = await client.getIdentityFlags(options.identity, rawTraits, false);
+
+        evaluationPayload = {
+          mode: 'identity',
+          identity: {
+            identifier: options.identity,
+            traits: sanitized,
+          },
+          flags: result.flags,
+          rawFlags: result.rawFlags,
+        };
+      }
     } else {
       // Environment-level Flags Capture
       const result = await client.getEnvironmentFlags();

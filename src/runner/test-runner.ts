@@ -30,6 +30,10 @@ export interface RegressionTestResult {
  * FLAGSMITH_API_URL environment variable into the child process, asserts exit code, and shuts down cleanly.
  */
 export async function runRegressionTest(options: RegressionTestOptions): Promise<RegressionTestResult> {
+  if (!options.command || !options.command.trim()) {
+    throw new Error('Regression test error: test command string cannot be empty.');
+  }
+
   const host = options.host || '127.0.0.1';
   const port = options.port ?? 0; // 0 = OS-assigned collision-free ephemeral port
   const urlEnv = options.urlEnv || 'FLAGSMITH_API_URL';
@@ -62,7 +66,12 @@ export async function runRegressionTest(options: RegressionTestOptions): Promise
       });
 
       const timer = setTimeout(() => {
-        child.kill('SIGTERM');
+        try {
+          child.kill('SIGTERM');
+          setTimeout(() => {
+            try { child.kill('SIGKILL'); } catch {}
+          }, 1000).unref();
+        } catch {}
         reject(new Error(`Regression test timed out after ${timeoutMs}ms: '${options.command}'`));
       }, timeoutMs);
 
@@ -94,6 +103,8 @@ export async function runRegressionTest(options: RegressionTestOptions): Promise
         passed = false;
         failureReason = `Strict mode: Context drift detected (${auditSummary.driftedRequests} unmatched/drifted request(s) out of ${auditSummary.totalRequests}). All replay evaluations must match the snapshot context.`;
       }
+    } else if (!passed) {
+      failureReason = `Test command failed with exit code ${exitCode}`;
     }
 
     return {

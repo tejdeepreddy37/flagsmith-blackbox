@@ -409,6 +409,25 @@ npm run test:integration
 
 ---
 
+## 📡 Flagsmith Protocol Compatibility Matrix
+
+BlackBox emulates the client-facing Flagsmith v1 REST protocol so official SDKs can evaluate replayed states without modification:
+
+| Endpoint | Method | Status | Notes |
+| :--- | :---: | :---: | :--- |
+| `GET /api/v1/flags/` | `GET` | ✅ Supported | Returns full environment flag list with boolean states and values |
+| `GET /api/v1/identities/?identifier=...` | `GET` | ✅ Supported | Returns evaluated flags and traits for the requested identity |
+| `POST /api/v1/identities/` | `POST` | ✅ Supported | Merges client-supplied traits with snapshot traits and evaluates flags |
+| `GET /api/v1/environment-document/` | `GET` | ✅ Supported | Serves full engine document for SDKs with `enableLocalEvaluation: true` |
+| `GET /blackbox/audit` | `GET` | ✅ Built-in | Live telemetry endpoint reporting total, matched, and drifted requests |
+| `GET /blackbox/snapshot` | `GET` | ✅ Built-in | Returns the frozen snapshot metadata and evaluation payload |
+| `GET /health` | `GET` | ✅ Built-in | Server liveness probe returning status, PID, and loaded snapshot ID |
+| `/api/v1/projects/`, `/organisations/` | Any | ❌ Unsupported | Administrative / dashboard endpoints are not emulated |
+| `POST /api/v1/analytics/flags/` | `POST` | ❌ Unsupported | Telemetry tracking is absorbed or returns 404 (non-blocking in SDKs) |
+| `POST /api/v1/traits/delete` | `POST` | ❌ Unsupported | Identity trait deletion is outside incident replay scope |
+
+---
+
 ## ⚠️ Known Limitations & Scope
 
 * **SDK Protocol Compatibility:** Verified against both real self-hosted Flagsmith instances (Docker Desktop / Docker Compose) and local replay server using the official `@flagsmith/nodejs` SDK (`/api/v1/flags/` and `/api/v1/identities/`). Real integration suite is automated in `tests/integration/real-flagsmith.test.ts`.

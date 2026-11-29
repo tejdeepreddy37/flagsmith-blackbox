@@ -208,5 +208,59 @@ export async function runRegressionRunnerTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 10. Empty command string validation
+  {
+    process.stdout.write('  • Rejection of empty or whitespace test commands... ');
+    let emptyCaught = false;
+    try {
+      await runRegressionTest({
+        snapshot: testSnapshot,
+        command: '   ',
+        silent: true,
+      });
+    } catch (err) {
+      emptyCaught = true;
+      assert.ok((err as Error).message.includes('command string cannot be empty'));
+    }
+    assert.strictEqual(emptyCaught, true, 'Must reject empty command strings');
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 11. Malformed JSON body in POST /identities/ recorded as drift and fails strict mode
+  {
+    process.stdout.write('  • Malformed JSON request body recorded as drift and fails strict mode... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command:
+        'node --input-type=module -e "await fetch(process.env.FLAGSMITH_API_URL + \'identities/\', { method: \'POST\', body: \'not valid json {\' });"',
+      silent: true,
+      requireReplayHits: true,
+    });
+
+    assert.strictEqual(result.passed, false);
+    assert.strictEqual(result.auditSummary.totalRequests, 1);
+    assert.strictEqual(result.auditSummary.matchedRequests, 0);
+    assert.strictEqual(result.auditSummary.driftedRequests, 1);
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 12. Failure reason populated when command exits non-zero
+  {
+    process.stdout.write('  • Populating descriptive failureReason on non-zero exit codes... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command: 'node -e "process.exit(7);"',
+      silent: true,
+    });
+
+    assert.strictEqual(result.passed, false);
+    assert.strictEqual(result.exitCode, 7);
+    assert.ok(result.failureReason && result.failureReason.includes('exit code 7'));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

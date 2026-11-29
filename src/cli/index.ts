@@ -130,7 +130,7 @@ program
         );
       } else if (options.traits && options.identity) {
         console.warn(
-          pc.yellow("⚠ Note: Passing --traits uses POST /api/v1/identities/, which persists those traits in upstream Flagsmith. Omit --traits for zero-mutation read-only capture.")
+          pc.yellow("⚠ Note: Passing --traits uses POST /api/v1/identities/, which persists those traits in upstream Flagsmith. Omit --traits to capture existing identity state via GET without trait mutation payloads.")
         );
       }
 

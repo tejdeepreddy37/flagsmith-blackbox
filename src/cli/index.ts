@@ -20,7 +20,7 @@ const program = new Command();
 program
   .name('blackbox')
   .description('Deterministic feature-flag incident capture and local replay toolkit for self-hosted Flagsmith')
-  .version('1.0.0');
+  .version('1.0.1');
 
 // 1. blackbox init
 program

@@ -215,7 +215,7 @@ export async function captureSnapshot(options: CaptureOptions): Promise<{ snapsh
     },
     source: {
       capturedBy: 'cli',
-      clientVersion: '1.0.0',
+      clientVersion: '1.0.1',
       flagsmithApiUrl: options.config.flagsmithApiUrl,
       nodeVersion: process.version,
       platform: process.platform,

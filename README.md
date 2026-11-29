@@ -1,7 +1,8 @@
 # 📦 BlackBox
 
-> **Deterministic Feature-Flag Incident Capture & Local Replay Toolkit for Self-Hosted Flagsmith**  
-> *Track 03 Submission — Toggle Wars: Flagsmith Experimentation Hackathon (WeMakeDevs × Flagsmith)*
+> **From feature-flag incident to verified regression.**  
+> *Deterministic incident capture, offline reproduction, and CI/CD regression verification for Flagsmith*  
+> *Track 03 Submission — Toggle Wars: Build on Open Source Flagsmith (WeMakeDevs × Flagsmith)*
 
 ```
 Capture a feature-flag state.
@@ -31,6 +32,14 @@ By setting a single environment variable:
 export FLAGSMITH_API_URL=http://127.0.0.1:8787/api/v1/
 ```
 Your application uses the **real official Flagsmith SDK** to evaluate the frozen snapshot state—requiring **zero code changes**—and reproduces the incident deterministically on `localhost`.
+
+### 💡 The Differentiator: Beyond Static Offline Evaluation
+
+Flagsmith SDKs offer offline mode with static flag defaults so applications can boot without network access. **BlackBox solves the active incident debugging lifecycle**:
+- **Capture at the Incident Boundary:** Snapshot the user's evaluated flags and traits with sensitive credentials automatically redacted.
+- **Root-Cause Diffing:** Compare the incident against a healthy baseline to isolate flipped flags and trait drift immediately.
+- **Independent Replay:** Emulate the Flagsmith v1 REST API locally (`127.0.0.1`) so official Flagsmith SDKs run without network or live server dependencies.
+- **Automated Regression Defense:** Lock the incident snapshot into CI/CD using `blackbox test --strict`, which verifies that downstream test suites genuinely query the replay server with zero drift.
 
 ---
 
@@ -377,7 +386,20 @@ Run the comprehensive automated test suite (verifying schema validation, checksu
 npm test
 ```
 
-Result:
+Default run (offline, unit and mock suites):
+```
+======================================================
+✔ ALL 40 UNIT & MOCK REPLAY TESTS PASSED (3.93s)
+ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
+======================================================
+```
+
+With real self-hosted Flagsmith container running (`docker compose up -d`):
+```bash
+export FLAGSMITH_REAL_API_URL="http://localhost:8000/api/v1/"
+export FLAGSMITH_REAL_ENVIRONMENT_KEY="<your_environment_key>"
+npm run test:integration
+```
 ```
 ======================================================
 ✔ ALL 40 UNIT & MOCK REPLAY TESTS PASSED (3.96s)

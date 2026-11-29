@@ -25,7 +25,7 @@ export class SnapshotStorage {
   constructor(storageDir: string) {
     this.storageDir = resolve(storageDir);
     if (!existsSync(this.storageDir)) {
-      mkdirSync(this.storageDir, { recursive: true });
+      mkdirSync(this.storageDir, { recursive: true, mode: 0o700 });
     }
   }
 
@@ -46,7 +46,16 @@ export class SnapshotStorage {
 
     // Atomic write pattern: write to tmp file with safe permissions, then rename
     writeFileSync(tempFile, content, { encoding: 'utf-8', mode: 0o600 });
-    renameSync(tempFile, filepath);
+    try {
+      renameSync(tempFile, filepath);
+    } catch (err) {
+      try {
+        if (existsSync(tempFile)) unlinkSync(tempFile);
+      } catch {
+        // ignore cleanup error
+      }
+      throw err;
+    }
 
     return { filepath, id: snapshot.id };
   }

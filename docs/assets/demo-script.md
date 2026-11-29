@@ -61,7 +61,7 @@
   npm test
   ```
 * **Narration:**
-  > "34 automated unit and mock replay tests pass in under half a second, and self-hosted Docker integration is cleanly separated when a container runtime is present. Capture, Diff, Disconnect, Replay, Reproduce, Fix, Verify—that's BlackBox for Flagsmith."
+  > "36 automated unit and mock replay tests pass in under half a second, and self-hosted Docker integration is cleanly separated when a container runtime is present. Capture, Diff, Disconnect, Replay, Reproduce, Fix, Verify—that's BlackBox for Flagsmith."
 
 ---
 

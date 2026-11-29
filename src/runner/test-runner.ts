@@ -83,9 +83,14 @@ export async function runRegressionTest(options: RegressionTestOptions): Promise
     let passed = exitCode === 0;
     let failureReason: string | undefined;
 
-    if (passed && options.requireReplayHits && auditSummary.totalRequests === 0) {
-      passed = false;
-      failureReason = 'Strict mode: Test command exited 0 without making any requests to the BlackBox Replay Server.';
+    if (passed && options.requireReplayHits) {
+      if (auditSummary.totalRequests === 0) {
+        passed = false;
+        failureReason = 'Strict mode: Test command exited 0 without making any requests to the BlackBox Replay Server.';
+      } else if (auditSummary.matchedRequests === 0) {
+        passed = false;
+        failureReason = `Strict mode: Test command made ${auditSummary.totalRequests} request(s), but 0 matched the snapshot context (identity/mode drift detected).`;
+      }
     }
 
     return {

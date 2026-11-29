@@ -202,7 +202,8 @@ export async function runDiffAndDriftTests(): Promise<number> {
 
     const audit = server.getAuditTracker().getSummary();
     assert.strictEqual(audit.totalRequests, 20);
-    assert.strictEqual(audit.matchedRequests, 20);
+    assert.strictEqual(audit.matchedRequests, 10);
+    assert.strictEqual(audit.driftedRequests, 10);
 
     await server.stop();
     passed++;
@@ -229,6 +230,54 @@ export async function runDiffAndDriftTests(): Promise<number> {
     assert.strictEqual(res.status, 413);
 
     await server.stop();
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 8. Default identity capture (no traits) must NOT send mutating POST requests
+  {
+    process.stdout.write('  • Default identity capture uses read-only GET (zero POST mutations)... ');
+    const http = await import('node:http');
+    const { captureSnapshot } = await import('../../src/snapshot/capture.js');
+
+    const observedMethods: string[] = [];
+    const spyServer = http.createServer((req, res) => {
+      observedMethods.push(req.method || 'UNKNOWN');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          identifier: 'eur_customer_442',
+          flags: [{ id: 1, feature: { id: 1, name: 'checkout_v2', type: 'STANDARD' }, enabled: true, feature_state_value: null }],
+          traits: [
+            { trait_key: 'region', trait_value: 'EU' },
+            { trait_key: 'sessionToken', trait_value: 'secret_abc' },
+          ],
+        })
+      );
+    });
+
+    await new Promise<void>((resolve) => spyServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = spyServer.address() as any;
+
+    const { snapshot } = await captureSnapshot({
+      config: {
+        flagsmithApiUrl: `http://127.0.0.1:${addr.port}/api/v1/`,
+        environmentKey: 'ser.spy_key',
+        storageDir: '.blackbox/test-snapshots',
+        replayPort: 8787,
+        replayHost: '127.0.0.1',
+        redactTraits: ['token', 'secret'],
+        strictChecksum: true,
+      },
+      identity: 'eur_customer_442',
+    });
+
+    assert.deepStrictEqual(observedMethods, ['GET'], 'Default identity capture without traits must only issue GET');
+    assert.strictEqual(snapshot.evaluation.identity?.traits.region, 'EU');
+    assert.strictEqual(snapshot.evaluation.identity?.traits.sessionToken, '[REDACTED]');
+
+    spyServer.closeAllConnections?.();
+    await new Promise<void>((resolve) => spyServer.close(() => resolve()));
     passed++;
     console.log(pc.green('PASSED'));
   }

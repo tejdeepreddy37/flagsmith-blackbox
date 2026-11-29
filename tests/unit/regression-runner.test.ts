@@ -134,5 +134,25 @@ export async function runRegressionRunnerTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 6. Strict mode rejects drifted identity queries (0 matched replay hits)
+  {
+    process.stdout.write('  • Strict mode rejects test querying wrong identity (0 matched hits)... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command:
+        'node --input-type=module -e "await fetch(process.env.FLAGSMITH_API_URL + \'identities/?identifier=wrong_user_xyz\');"',
+      silent: true,
+      requireReplayHits: true,
+    });
+
+    assert.strictEqual(result.passed, false);
+    assert.strictEqual(result.auditSummary.totalRequests, 1);
+    assert.strictEqual(result.auditSummary.matchedRequests, 0);
+    assert.strictEqual(result.auditSummary.driftedRequests, 1);
+    assert.ok(result.failureReason && result.failureReason.includes('drift'));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

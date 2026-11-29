@@ -14,12 +14,13 @@ export interface CaptureOptions {
 }
 
 /**
- * Masks sensitive API keys from strings, logs, or error messages.
+ * Masks sensitive API keys and bearer tokens from strings, logs, or error messages.
  */
 export function maskSensitiveSecrets(text: string): string {
   if (!text) return text;
-  // Masks Flagsmith server-side keys (ser.xxxx) and client keys
-  return text.replace(/ser\.[a-zA-Z0-9_-]{6,}/g, 'ser.***[REDACTED]');
+  return text
+    .replace(/ser\.[a-zA-Z0-9_-]{6,}/g, 'ser.***[REDACTED]')
+    .replace(/(Bearer\s+)[a-zA-Z0-9._\-+/=]{6,}/gi, '$1***[REDACTED]');
 }
 
 /**
@@ -163,11 +164,14 @@ export async function captureSnapshot(options: CaptureOptions): Promise<{ snapsh
         };
       } else {
         const rawTraits = options.traits || {};
-        const { sanitized, redactedKeys } = sanitizeTraits(rawTraits, options.config.redactTraits);
-        redactions.push(...redactedKeys);
 
-        // Capture from Flagsmith identities endpoint
+        // Capture from Flagsmith identities endpoint (POST /identities/ when traits are provided)
         const result = await client.getIdentityFlags(options.identity, rawTraits, false);
+
+        // Merge any existing server-side traits returned by Flagsmith with provided traits before redaction
+        const mergedTraits = { ...(result.identity?.traits || {}), ...rawTraits };
+        const { sanitized, redactedKeys } = sanitizeTraits(mergedTraits, options.config.redactTraits);
+        redactions.push(...redactedKeys);
 
         evaluationPayload = {
           mode: 'identity',

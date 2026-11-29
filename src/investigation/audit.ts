@@ -51,7 +51,7 @@ export class ReplayAuditTracker {
 
   getSummary(capturedIdentifier?: string): ReplayAuditSummary {
     const matched = this.entries.filter((e) => e.identityMatched).length;
-    const drifted = this.entries.filter((e) => !e.identityMatched && e.requestedIdentifier).length;
+    const drifted = this.entries.filter((e) => !e.identityMatched).length;
     const uniqueIds = Array.from(
       new Set(this.entries.map((e) => e.requestedIdentifier).filter(Boolean) as string[])
     );

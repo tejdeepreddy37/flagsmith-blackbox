@@ -212,12 +212,16 @@ export class ReplayServer {
       pathname === '/flags'
     ) {
       const rawFlags = this.getStandardRawFlags();
+      const modeMatches = this.snapshot.evaluation.mode === 'environment';
       this.auditTracker.record({
         method: req.method || 'GET',
         path: pathname,
-        identityMatched: true,
+        identityMatched: modeMatches,
         traitsProvided: [],
         responseStatus: 200,
+        driftWarning: !modeMatches
+          ? `Mode drift: environment endpoint '${pathname}' queried against identity-scoped snapshot '${this.snapshot.evaluation.identity?.identifier || 'unknown'}'`
+          : undefined,
       });
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -372,12 +376,16 @@ export class ReplayServer {
       pathname === '/environment-document'
     ) {
       const rawFlags = this.getStandardRawFlags();
+      const modeMatches = this.snapshot.evaluation.mode === 'environment';
       this.auditTracker.record({
         method: req.method || 'GET',
         path: pathname,
-        identityMatched: true,
+        identityMatched: modeMatches,
         traitsProvided: [],
         responseStatus: 200,
+        driftWarning: !modeMatches
+          ? `Mode drift: environment endpoint '${pathname}' queried against identity-scoped snapshot '${this.snapshot.evaluation.identity?.identifier || 'unknown'}'`
+          : undefined,
       });
 
       res.writeHead(200, { 'Content-Type': 'application/json' });

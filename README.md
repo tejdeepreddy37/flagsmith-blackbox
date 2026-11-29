@@ -109,10 +109,10 @@ node dist/cli/index.js replay examples/snapshots/example-incident.json --port=87
 ```
 
 ### 5. Automated Test Suite (`npm test`)
-34 automated tests covering schema validation, trait redaction, canonical checksums, diffing, audit telemetry, regression runner, protocol fidelity, and daemon safety:
+36 automated tests covering schema validation, trait redaction, canonical checksums, diffing, audit telemetry, regression runner, protocol fidelity, and daemon safety:
 ```
 ======================================================
-✔ ALL 34 UNIT & MOCK REPLAY TESTS PASSED (0.49s)
+✔ ALL 36 UNIT & MOCK REPLAY TESTS PASSED (0.50s)
 ℹ Real Flagsmith Integration Tests: SKIPPED (Container runtime not detected)
 ======================================================
 ```
@@ -293,7 +293,7 @@ node dist/cli/index.js replay examples/snapshots/example-incident.json --port=87
 ```
 
 ### `blackbox diff <snapshotA> <snapshotB>`
-Compares two snapshots (e.g. Baseline vs Incident, or User A vs User B) to identify flipped flags, multivariate value changes, trait differences, and high-probability root-cause suspects:
+Compares two snapshots (e.g. Baseline vs Incident, or User A vs User B) to identify flipped flags, multivariate value changes, trait differences, and observed candidate suspects:
 
 ```bash
 # Compare pre-incident baseline with incident snapshot:
@@ -308,7 +308,7 @@ Output:
   Target (B):  snap_example_checkout_failure (eur_customer_442)
   Identical:   NO (Context drift detected)
 
-  🚨 High-Probability Root-Cause Suspects:
+  🚨 Observed Configuration Differences (Candidate Suspects):
     👉 Flag 'checkout_v2' state flipped: DISABLED ➔ ENABLED
     👉 Flag 'legacy_tax_calculator' state flipped: ENABLED ➔ DISABLED
 
@@ -320,11 +320,11 @@ Output:
 ```
 
 ### `blackbox test <snapshot> --run "<command>"`
-Executes an arbitrary test command against an ephemeral ReplayServer in CI/CD pipelines. Automatically provisions the replay server, injects `FLAGSMITH_API_URL`, verifies the test, and cleans up:
+Executes an arbitrary test command against an ephemeral ReplayServer in CI/CD pipelines. Automatically provisions the replay server on an OS-assigned loopback port, injects `FLAGSMITH_API_URL`, verifies the test (with `--strict` enforcing genuine matched replay hits), and cleans up:
 
 ```bash
-# Run automated regression test against frozen incident state:
-node dist/cli/index.js test examples/snapshots/example-incident.json --run "node -e 'process.exit(0)'"
+# Run automated strict regression test against frozen incident state:
+node dist/cli/index.js test examples/snapshots/example-incident.json --strict --run "node your-test.js"
 ```
 
 ### `blackbox stop`
@@ -336,12 +336,13 @@ node dist/cli/index.js stop
 
 ---
 
-## 🔒 Security & Safety Guarantees
+## 🔒 Security & Safety Design
 
-1. **Never Mutates Production:** BlackBox is strictly a read-only capture and local replay tool. It never writes to or alters remote Flagsmith environments.
-2. **Automated Trait Redaction:** Sensitive trait keys matching patterns like `password`, `token`, `secret`, `ssn`, `credit_card`, and `auth` are replaced with `[REDACTED]` prior to snapshot storage.
-3. **No Secret Key Storage:** Full API keys are never stored inside snapshot JSON files; only non-secret key prefixes are retained for reference.
-4. **Cryptographic Integrity:** Every snapshot includes an immutable SHA-256 checksum computed over the canonical evaluation payload. Tampered snapshots are automatically rejected by `validateSnapshot()`.
+1. **Read-Only Default Capture:** Environment captures and `--identity` captures without `--traits` (or with `--read-only`) strictly use HTTP `GET` and never modify upstream Flagsmith. *(Note: Passing `--traits` uses `POST /api/v1/identities/` per Flagsmith's REST API, which persists those traits upstream.)*
+2. **Best-Effort Trait Redaction:** Sensitive trait keys matching patterns like `password`, `token`, `secret`, `ssn`, `credit_card`, and `auth` are replaced with `[REDACTED]` prior to snapshot storage. *(If application logic depends on a redacted trait's original value during replay, replay fidelity for that trait is limited.)*
+3. **No Secret Key Storage:** Full API keys are never stored inside snapshot JSON files; only non-secret key prefixes are retained for reference, and `ser.*` keys / Bearer tokens are masked in error strings.
+4. **SHA-256 Integrity Verification:** Every snapshot includes a SHA-256 checksum computed over the canonical evaluation payload to detect accidental corruption or manual edits. *(Note: This is an integrity checksum, not an asymmetric PKI/PGP signature.)*
+5. **Loopback-Only Replay by Default:** The replay server binds strictly to `127.0.0.1` by default and enforces a 1MB request body limit (`HTTP 413`).
 
 ---
 
@@ -370,17 +371,18 @@ npm test
 Result:
 ```
 ======================================================
-✔ ALL 34 UNIT & MOCK REPLAY TESTS PASSED (0.49s)
+✔ ALL 36 UNIT & MOCK REPLAY TESTS PASSED (0.50s)
 ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
 ======================================================
 ```
 
 ---
 
-## ⚠️ Known Limitations & Future Roadmap
+## ⚠️ Known Limitations & Scope
 
-* **SDK Protocol Compatibility:** Tested and verified against the official Flagsmith v1 REST protocol (`/api/v1/flags/` and `/api/v1/identities/`) using `@flagsmith/nodejs`. Other SDKs (Python, Go, Java) supporting custom `apiUrl` parameters are structurally compatible with the same endpoint schema.
+* **SDK Protocol Compatibility:** Verified against the embedded mock server and local replay server using the official `@flagsmith/nodejs` SDK (`/api/v1/flags/` and `/api/v1/identities/`). Live self-hosted Docker integration tests are isolated in `tests/integration/real-flagsmith.test.ts` (skipped when no container runtime is available).
 * **Server-Side Engine Local Evaluation:** Snapshots capture the evaluated output state; replaying server-side local evaluation documents (`/api/v1/environment-document/`) for offline SDKs is supported via raw environment payload caching.
+* **Redacted Traits vs. Replay Fidelity:** Redacted traits are replaced with `[REDACTED]` before disk persistence; applications that read those specific redacted trait values at runtime will receive `[REDACTED]`.
 * **Database State:** BlackBox captures the feature-flag state plane; it does not snapshot external database state (e.g., PostgreSQL table rows).
 
 ---

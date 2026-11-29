@@ -128,6 +128,10 @@ program
         console.warn(
           pc.yellow("⚠ Warning: --traits provided with --read-only. In Flagsmith's REST API, setting traits requires POST /identities which mutates the database. Omit --traits or remove --read-only.")
         );
+      } else if (options.traits && options.identity) {
+        console.warn(
+          pc.yellow("⚠ Note: Passing --traits uses POST /api/v1/identities/, which persists those traits in upstream Flagsmith. Omit --traits for zero-mutation read-only capture.")
+        );
       }
 
       let parsedTraits: Record<string, any> | undefined;

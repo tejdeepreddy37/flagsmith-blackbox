@@ -513,7 +513,8 @@ program
       console.log(`    • Exit Code:   ${result.exitCode}`);
       console.log(`    • Duration:    ${result.durationMs}ms`);
       console.log(`    • Replay URL:  ${pc.cyan(result.replayUrl)}`);
-      console.log(`    • Requests:    ${result.auditSummary.totalRequests} evaluated (${result.auditSummary.matchedFunctionalRequests} functional matched, ${result.auditSummary.analyticsRequests} analytics absorbed)`);
+      const docStr = result.auditSummary.documentRequests > 0 ? `, ${result.auditSummary.documentRequests} doc fetched` : '';
+      console.log(`    • Requests:    ${result.auditSummary.totalRequests} evaluated (${result.auditSummary.matchedFunctionalRequests} functional matched${docStr}, ${result.auditSummary.analyticsRequests} analytics absorbed)`);
 
       if (result.auditSummary.totalRequests === 0 && !options.strict) {
         console.log(pc.yellow('\n  ⚠ Warning: Test command made 0 requests to the BlackBox Replay Server. Use --strict to enforce Flagsmith replay hits.'));

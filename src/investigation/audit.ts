@@ -8,13 +8,14 @@ export interface ReplayAuditEntry {
   traitsProvided: string[];
   responseStatus: number;
   driftWarning?: string;
-  category?: 'functional' | 'analytics' | 'diagnostic';
+  category?: 'functional' | 'analytics' | 'document' | 'diagnostic';
 }
 
 export interface ReplayAuditSummary {
   totalRequests: number;
   functionalRequests: number;
   matchedFunctionalRequests: number;
+  documentRequests: number;
   analyticsRequests: number;
   driftedRequests: number;
   uniqueIdentitiesRequested: string[];
@@ -57,6 +58,7 @@ export class ReplayAuditTracker {
   getSummary(capturedIdentifier?: string): ReplayAuditSummary {
     const functional = this.entries.filter((e) => (e.category || 'functional') === 'functional');
     const analytics = this.entries.filter((e) => e.category === 'analytics');
+    const document = this.entries.filter((e) => e.category === 'document');
     const matchedFunctional = functional.filter((e) => e.identityMatched).length;
     const drifted = this.entries.filter((e) => !e.identityMatched).length;
     const uniqueIds = Array.from(
@@ -67,6 +69,7 @@ export class ReplayAuditTracker {
       totalRequests: this.entries.length,
       functionalRequests: functional.length,
       matchedFunctionalRequests: matchedFunctional,
+      documentRequests: document.length,
       analyticsRequests: analytics.length,
       driftedRequests: drifted,
       uniqueIdentitiesRequested: uniqueIds,

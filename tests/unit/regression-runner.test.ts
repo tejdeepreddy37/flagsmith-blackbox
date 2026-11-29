@@ -330,5 +330,35 @@ export async function runRegressionRunnerTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
+  // 17. Adversarial: Environment document download alone strictly rejected in strict mode
+  {
+    process.stdout.write('  • Adversarial: Environment document download alone rejected in strict mode... ');
+    const envSnapshot: BlackBoxSnapshot = {
+      ...testSnapshot,
+      id: 'snap_env_test_01',
+      evaluation: {
+        mode: 'environment',
+        flags: [{ name: 'feature_a', enabled: true, value: null }],
+        rawFlags: [],
+      },
+    };
+
+    const result = await runRegressionTest({
+      snapshot: envSnapshot,
+      command:
+        'node --input-type=module -e "await fetch(process.env.FLAGSMITH_API_URL + \'environment-document/\');"',
+      silent: true,
+      requireReplayHits: true,
+    });
+
+    assert.strictEqual(result.passed, false, 'Fetching environment document alone must NOT pass strict regression verification');
+    assert.strictEqual(result.auditSummary.totalRequests, 1);
+    assert.strictEqual(result.auditSummary.functionalRequests, 0);
+    assert.strictEqual(result.auditSummary.documentRequests, 1);
+    assert.ok(result.failureReason && result.failureReason.includes('environment document'));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
   return passed;
 }

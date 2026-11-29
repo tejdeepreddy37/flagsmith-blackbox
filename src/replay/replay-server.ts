@@ -216,6 +216,7 @@ export class ReplayServer {
       this.auditTracker.record({
         method: req.method || 'GET',
         path: pathname,
+        category: 'functional',
         identityMatched: modeMatches,
         traitsProvided: [],
         responseStatus: 200,
@@ -385,6 +386,7 @@ export class ReplayServer {
       this.auditTracker.record({
         method: req.method || 'GET',
         path: pathname,
+        category: 'document',
         identityMatched: modeMatches,
         traitsProvided: [],
         responseStatus: 200,

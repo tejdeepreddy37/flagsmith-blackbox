@@ -96,7 +96,9 @@ export async function runRegressionTest(options: RegressionTestOptions): Promise
     if (passed && options.requireReplayHits) {
       if (auditSummary.functionalRequests === 0) {
         passed = false;
-        if (auditSummary.analyticsRequests > 0) {
+        if (auditSummary.documentRequests > 0) {
+          failureReason = `Strict mode: Test command only downloaded the environment document (${auditSummary.documentRequests} document request(s)) without making observable feature-flag evaluation requests. In local evaluation mode, in-process SDK flag evaluations are unobservable over HTTP. Strict verification requires observable evaluation endpoints (/api/v1/flags/ or /api/v1/identities/).`;
+        } else if (auditSummary.analyticsRequests > 0) {
           failureReason = `Strict mode: Test command only sent ${auditSummary.analyticsRequests} telemetry/analytics request(s) without evaluating any functional feature flags against the Replay Server.`;
         } else {
           failureReason = 'Strict mode: Test command exited 0 without making any requests to the BlackBox Replay Server.';

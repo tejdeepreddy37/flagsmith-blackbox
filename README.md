@@ -25,13 +25,13 @@ Verify automatically in CI/CD.
 
 When an incident occurs in production, debugging it locally is notoriously difficult because feature flags depend on dynamic identity traits, segment overrides, multivariate weights, and percentage rollouts. A developer running code on `localhost` cannot reproduce the bug because their local environment evaluates completely different flags than the customer experienced.
 
-**BlackBox captures an immutable, cryptographically verified snapshot of the exact Flagsmith evaluation context** (flags, values, traits, and raw protocol payloads) at the point of incident. It then runs a **deterministic local replay server** that emulates the self-hosted Flagsmith v1 API protocol. 
+**BlackBox captures a versioned, tamper-evident snapshot of the Flagsmith evaluation context** (flags, values, traits, and raw protocol payloads) at the point of incident (protected with restrictive `0o600` POSIX file permissions and canonical SHA-256 integrity checksums). It then runs a **deterministic local replay server** that emulates the self-hosted Flagsmith v1 API protocol. 
 
 By setting a single environment variable:
 ```bash
 export FLAGSMITH_API_URL=http://127.0.0.1:8787/api/v1/
 ```
-Your application uses the **real official Flagsmith SDK** to evaluate the frozen snapshot state—requiring **zero code changes**—and reproduces the incident deterministically on `localhost`.
+Your application uses the **real official Flagsmith SDK** to evaluate the frozen snapshot state—requiring **zero application code changes** if your application configures `apiUrl` from environment variables—and reproduces the incident deterministically on `localhost`.
 
 ### 💡 The Differentiator: Beyond Static Offline Evaluation
 
@@ -242,6 +242,58 @@ The demo:
 
 ---
 
+## 🚀 Real Incident Capture & Reproduction Walkthrough
+
+To use BlackBox during a real production or staging incident on your self-hosted Flagsmith instance:
+
+### Step 1: Initialize Project & Configure Credentials
+```bash
+# 1. Initialize BlackBox config template in your project root
+node dist/cli/index.js init
+
+# 2. Export Flagsmith target and environment key securely (avoid committing secrets!)
+export FLAGSMITH_API_URL="http://your-flagsmith-host:8000/api/v1/"
+export FLAGSMITH_ENVIRONMENT_KEY="ser.your_environment_key"
+```
+
+### Step 2: Validate Target Connectivity
+```bash
+node dist/cli/index.js doctor
+```
+
+### Step 3: Capture Incident Context at the Boundary
+```bash
+# Capture the exact state experienced by the affected customer (e.g. eur_customer_442)
+node dist/cli/index.js capture \
+  --identity="eur_customer_442" \
+  --desc="Incident #4092: EU VIP checkout tax crash"
+```
+*Note: Sensitive traits matching regex patterns (`token`, `secret`, `password`, `key`, `auth`) are automatically redacted before disk storage.*
+
+### Step 4: Investigate Drift Against Pre-Incident Baseline
+```bash
+# Compare against healthy baseline snapshot to identify flipped flags:
+node dist/cli/index.js diff examples/snapshots/baseline-environment.json snap_20261129_... --markdown
+```
+
+### Step 5: Boot Local Replay Server & Reproduce Bug
+```bash
+# Start local replay server in foreground (or pass --background for daemon mode):
+node dist/cli/index.js replay snap_20261129_... --port=8787
+
+# In your application terminal, point your SDK to localhost (zero remote dependencies!):
+export FLAGSMITH_API_URL=http://127.0.0.1:8787/api/v1/
+npm run dev # Bug reproduces deterministically on localhost!
+```
+
+### Step 6: Lock Down Fix in CI/CD Regression Guard
+```bash
+# Enforce strict regression verification in CI (fails if zero functional replay hits or drift):
+node dist/cli/index.js test snap_20261129_... --strict --run "npm test"
+```
+
+---
+
 ## 💻 CLI Commands
 
 ### `blackbox init`
@@ -273,7 +325,7 @@ node dist/cli/index.js capture \
 ```
 
 ### `blackbox snapshots`
-Lists all locally stored snapshots with ID, mode, flag count, and cryptographic integrity validation.
+Lists all locally stored snapshots with ID, mode, flag count, and SHA-256 integrity checksum validation.
 
 ```bash
 node dist/cli/index.js snapshots
@@ -402,7 +454,7 @@ npm test
 Default run (offline, unit and mock suites):
 ```
 ======================================================
-✔ ALL 48 UNIT & MOCK REPLAY TESTS PASSED (4.21s)
+✔ ALL 49 UNIT & MOCK REPLAY TESTS PASSED (4.27s)
 ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
 ======================================================
 ```
@@ -415,7 +467,7 @@ npm run test:integration
 ```
 ```
 ======================================================
-✔ ALL 48 UNIT & MOCK REPLAY TESTS PASSED (5.35s)
+✔ ALL 49 UNIT & MOCK REPLAY TESTS PASSED (5.35s)
 ✔ Real Flagsmith Integration Tests: 7 PASSED
 ======================================================
 ```

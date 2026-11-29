@@ -448,6 +448,7 @@ export class ReplayServer {
       this.auditTracker.record({
         method: req.method || 'POST',
         path: pathname,
+        category: 'analytics',
         identityMatched: true,
         traitsProvided: [],
         responseStatus: 200,

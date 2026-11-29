@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { FlagsmithClient } from '../adapter/flagsmith-client.js';
 import { SnapshotStorage } from './storage.js';
 import { computeSnapshotChecksum, validateSnapshot } from '../core/schema.js';
+import { BLACKBOX_VERSION } from '../core/version.js';
 import type { BlackBoxConfig, BlackBoxSnapshot, BlackBoxEvaluationPayload } from '../core/types.js';
 
 export interface CaptureOptions {
@@ -215,7 +216,7 @@ export async function captureSnapshot(options: CaptureOptions): Promise<{ snapsh
     },
     source: {
       capturedBy: 'cli',
-      clientVersion: '1.0.2',
+      clientVersion: BLACKBOX_VERSION,
       flagsmithApiUrl: options.config.flagsmithApiUrl,
       nodeVersion: process.version,
       platform: process.platform,

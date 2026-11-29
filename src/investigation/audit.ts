@@ -8,14 +8,18 @@ export interface ReplayAuditEntry {
   traitsProvided: string[];
   responseStatus: number;
   driftWarning?: string;
+  category?: 'functional' | 'analytics' | 'diagnostic';
 }
 
 export interface ReplayAuditSummary {
   totalRequests: number;
-  matchedRequests: number;
+  functionalRequests: number;
+  matchedFunctionalRequests: number;
+  analyticsRequests: number;
   driftedRequests: number;
   uniqueIdentitiesRequested: string[];
   recentEntries: ReplayAuditEntry[];
+  matchedRequests: number; // Preserves backward compatibility
 }
 
 /**
@@ -33,6 +37,7 @@ export class ReplayAuditTracker {
   record(entry: Omit<ReplayAuditEntry, 'id' | 'timestamp'>): ReplayAuditEntry {
     const fullEntry: ReplayAuditEntry = {
       ...entry,
+      category: entry.category || 'functional',
       id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       timestamp: new Date().toISOString(),
     };
@@ -50,7 +55,9 @@ export class ReplayAuditTracker {
   }
 
   getSummary(capturedIdentifier?: string): ReplayAuditSummary {
-    const matched = this.entries.filter((e) => e.identityMatched).length;
+    const functional = this.entries.filter((e) => (e.category || 'functional') === 'functional');
+    const analytics = this.entries.filter((e) => e.category === 'analytics');
+    const matchedFunctional = functional.filter((e) => e.identityMatched).length;
     const drifted = this.entries.filter((e) => !e.identityMatched).length;
     const uniqueIds = Array.from(
       new Set(this.entries.map((e) => e.requestedIdentifier).filter(Boolean) as string[])
@@ -58,10 +65,13 @@ export class ReplayAuditTracker {
 
     return {
       totalRequests: this.entries.length,
-      matchedRequests: matched,
+      functionalRequests: functional.length,
+      matchedFunctionalRequests: matchedFunctional,
+      analyticsRequests: analytics.length,
       driftedRequests: drifted,
       uniqueIdentitiesRequested: uniqueIds,
       recentEntries: this.entries.slice(-20),
+      matchedRequests: matchedFunctional,
     };
   }
 

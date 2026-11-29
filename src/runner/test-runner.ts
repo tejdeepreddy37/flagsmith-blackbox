@@ -94,12 +94,16 @@ export async function runRegressionTest(options: RegressionTestOptions): Promise
     let failureReason: string | undefined;
 
     if (passed && options.requireReplayHits) {
-      if (auditSummary.totalRequests === 0) {
+      if (auditSummary.functionalRequests === 0) {
         passed = false;
-        failureReason = 'Strict mode: Test command exited 0 without making any requests to the BlackBox Replay Server.';
-      } else if (auditSummary.matchedRequests === 0) {
+        if (auditSummary.analyticsRequests > 0) {
+          failureReason = `Strict mode: Test command only sent ${auditSummary.analyticsRequests} telemetry/analytics request(s) without evaluating any functional feature flags against the Replay Server.`;
+        } else {
+          failureReason = 'Strict mode: Test command exited 0 without making any requests to the BlackBox Replay Server.';
+        }
+      } else if (auditSummary.matchedFunctionalRequests === 0) {
         passed = false;
-        failureReason = `Strict mode: Test command made ${auditSummary.totalRequests} request(s), but 0 matched the snapshot context (identity/mode drift detected).`;
+        failureReason = `Strict mode: Test command made ${auditSummary.functionalRequests} functional request(s), but 0 matched the snapshot context (identity/mode drift detected).`;
       } else if (auditSummary.driftedRequests > 0) {
         passed = false;
         failureReason = `Strict mode: Context drift detected (${auditSummary.driftedRequests} unmatched/drifted request(s) out of ${auditSummary.totalRequests}). All replay evaluations must match the snapshot context.`;

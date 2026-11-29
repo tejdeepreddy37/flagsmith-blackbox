@@ -402,7 +402,7 @@ npm test
 Default run (offline, unit and mock suites):
 ```
 ======================================================
-✔ ALL 46 UNIT & MOCK REPLAY TESTS PASSED (4.09s)
+✔ ALL 48 UNIT & MOCK REPLAY TESTS PASSED (4.21s)
 ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
 ======================================================
 ```
@@ -415,7 +415,7 @@ npm run test:integration
 ```
 ```
 ======================================================
-✔ ALL 46 UNIT & MOCK REPLAY TESTS PASSED (5.22s)
+✔ ALL 48 UNIT & MOCK REPLAY TESTS PASSED (5.35s)
 ✔ Real Flagsmith Integration Tests: 7 PASSED
 ======================================================
 ```

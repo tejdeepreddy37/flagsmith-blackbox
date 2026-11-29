@@ -10,6 +10,9 @@ jobs:
   verify-regressions:
     name: Verify Incident Replay & Flagsmith Protocol
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
 
     steps:
       - name: Checkout Repository

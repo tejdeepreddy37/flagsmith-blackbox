@@ -277,9 +277,9 @@ export async function runRegressionRunnerTests(): Promise<number> {
     console.log(pc.green('PASSED'));
   }
 
-  // 14. Flagsmith SDK analytics absorption (POST /api/v1/analytics/flags/) without context drift
+  // 14. Flagsmith SDK analytics absorption (POST /api/v1/analytics/flags/) alongside functional evaluation
   {
-    process.stdout.write('  • Flagsmith SDK analytics absorption (POST /api/v1/analytics/flags/) without drift... ');
+    process.stdout.write('  • Flagsmith SDK analytics absorption alongside functional evaluation... ');
     const result = await runRegressionTest({
       snapshot: testSnapshot,
       command:
@@ -290,8 +290,42 @@ export async function runRegressionRunnerTests(): Promise<number> {
 
     assert.strictEqual(result.passed, true, 'Analytics telemetry pings must not fail strict regression tests');
     assert.strictEqual(result.auditSummary.totalRequests, 2);
-    assert.strictEqual(result.auditSummary.matchedRequests, 2);
+    assert.strictEqual(result.auditSummary.functionalRequests, 1);
+    assert.strictEqual(result.auditSummary.matchedFunctionalRequests, 1);
+    assert.strictEqual(result.auditSummary.analyticsRequests, 1);
     assert.strictEqual(result.auditSummary.driftedRequests, 0);
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 15. Adversarial: Analytics-only request strictly fails regression verification (zero false-passes on telemetry)
+  {
+    process.stdout.write('  • Adversarial: Analytics-only request strictly rejected in strict mode... ');
+    const result = await runRegressionTest({
+      snapshot: testSnapshot,
+      command:
+        'node --input-type=module -e "await fetch(process.env.FLAGSMITH_API_URL + \'analytics/flags/\', { method: \'POST\', body: JSON.stringify({ beta_access: 1 }) });"',
+      silent: true,
+      requireReplayHits: true,
+    });
+
+    assert.strictEqual(result.passed, false, 'Analytics-only traffic must NOT pass strict regression verification');
+    assert.strictEqual(result.auditSummary.totalRequests, 1);
+    assert.strictEqual(result.auditSummary.functionalRequests, 0);
+    assert.strictEqual(result.auditSummary.analyticsRequests, 1);
+    assert.strictEqual(result.auditSummary.matchedFunctionalRequests, 0);
+    assert.ok(result.failureReason && result.failureReason.includes('telemetry/analytics'));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 16. Authoritative version synchronization check
+  {
+    process.stdout.write('  • Authoritative version synchronization (BLACKBOX_VERSION vs package.json)... ');
+    const { BLACKBOX_VERSION } = await import('../../src/core/version.js');
+    const { readFileSync } = await import('node:fs');
+    const pkg = JSON.parse(readFileSync('package.json', 'utf-8'));
+    assert.strictEqual(BLACKBOX_VERSION, pkg.version, 'BLACKBOX_VERSION must match package.json version');
     passed++;
     console.log(pc.green('PASSED'));
   }

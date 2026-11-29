@@ -14,13 +14,14 @@ import { MockFlagsmithServer } from '../adapter/mock-flagsmith.js';
 import { Flagsmith } from '@flagsmith/nodejs';
 import { diffSnapshots, formatDiffMarkdown } from '../investigation/diff.js';
 import { runRegressionTest } from '../runner/test-runner.js';
+import { BLACKBOX_VERSION } from '../core/version.js';
 
 const program = new Command();
 
 program
   .name('blackbox')
   .description('Deterministic feature-flag incident capture and local replay toolkit for self-hosted Flagsmith')
-  .version('1.0.2');
+  .version(BLACKBOX_VERSION);
 
 // 1. blackbox init
 program
@@ -512,7 +513,7 @@ program
       console.log(`    • Exit Code:   ${result.exitCode}`);
       console.log(`    • Duration:    ${result.durationMs}ms`);
       console.log(`    • Replay URL:  ${pc.cyan(result.replayUrl)}`);
-      console.log(`    • Requests:    ${result.auditSummary.totalRequests} evaluated (${result.auditSummary.matchedRequests} matched identity)`);
+      console.log(`    • Requests:    ${result.auditSummary.totalRequests} evaluated (${result.auditSummary.matchedFunctionalRequests} functional matched, ${result.auditSummary.analyticsRequests} analytics absorbed)`);
 
       if (result.auditSummary.totalRequests === 0 && !options.strict) {
         console.log(pc.yellow('\n  ⚠ Warning: Test command made 0 requests to the BlackBox Replay Server. Use --strict to enforce Flagsmith replay hits.'));

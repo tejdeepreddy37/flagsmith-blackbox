@@ -438,7 +438,26 @@ export class ReplayServer {
       return;
     }
 
-    // 4. Fallback / 404
+    // 4. Endpoint: POST /api/v1/analytics/flags/ (Absorb SDK evaluation analytics)
+    if (
+      pathname === '/api/v1/analytics/flags/' ||
+      pathname === '/analytics/flags/' ||
+      pathname === '/api/v1/analytics/flags' ||
+      pathname === '/analytics/flags'
+    ) {
+      this.auditTracker.record({
+        method: req.method || 'POST',
+        path: pathname,
+        identityMatched: true,
+        traitsProvided: [],
+        responseStatus: 200,
+      });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok' }));
+      return;
+    }
+
+    // 5. Fallback / 404
     this.auditTracker.record({
       method: req.method || 'GET',
       path: pathname,

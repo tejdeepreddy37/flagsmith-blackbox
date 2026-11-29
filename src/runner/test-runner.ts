@@ -56,6 +56,7 @@ export async function runRegressionTest(options: RegressionTestOptions): Promise
       FLAGSMITH_ENVIRONMENT_KEY: 'blackbox_replay_key',
       BLACKBOX_REPLAY_ACTIVE: 'true',
       BLACKBOX_SNAPSHOT_ID: options.snapshot.id,
+      BLACKBOX_IDENTITY: options.snapshot.evaluation.identity?.identifier || '',
     };
 
     const exitCode = await new Promise<number>((resolve, reject) => {

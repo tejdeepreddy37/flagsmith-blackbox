@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import pc from 'picocolors';
-import { diffSnapshots } from '../../src/investigation/diff.js';
+import { diffSnapshots, formatDiffMarkdown } from '../../src/investigation/diff.js';
 import { ReplayServer } from '../../src/replay/replay-server.js';
 import { FlagsmithClient } from '../../src/adapter/flagsmith-client.js';
 import { MockFlagsmithServer } from '../../src/adapter/mock-flagsmith.js';
@@ -318,6 +318,25 @@ export async function runDiffAndDriftTests(): Promise<number> {
 
     badServer.closeAllConnections?.();
     await new Promise<void>((resolve) => badServer.close(() => resolve()));
+    passed++;
+    console.log(pc.green('PASSED'));
+  }
+
+  // 10. formatDiffMarkdown output verification
+  {
+    process.stdout.write('  • Markdown report formatting for incident pull-requests/issues... ');
+    const diff = diffSnapshots(baseSnapshot, incidentSnapshot);
+    const md = formatDiffMarkdown(diff);
+
+    assert.ok(md.includes('### 🔍 BlackBox Snapshot Diff Report'));
+    assert.ok(md.includes('snap_base_01'));
+    assert.ok(md.includes('snap_incident_02'));
+    assert.ok(md.includes('| Flag Name | State Before | State After |'));
+    assert.ok(md.includes('checkout_v2'));
+    assert.ok(md.includes('legacy_tax_calculator'));
+    assert.ok(md.includes('Trait Delta'));
+    assert.ok(md.includes('loyaltyScore'));
+    assert.ok(md.includes('Candidate Root-Cause Suspects'));
     passed++;
     console.log(pc.green('PASSED'));
   }

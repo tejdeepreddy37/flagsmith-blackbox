@@ -187,3 +187,55 @@ export function diffSnapshots(snapA: BlackBoxSnapshot, snapB: BlackBoxSnapshot):
     rootCauseSuspects,
   };
 }
+
+/**
+ * Formats a SnapshotDiffResult into a GitHub Flavored Markdown report
+ * suitable for PR descriptions, incident post-mortems, or CI comments.
+ */
+export function formatDiffMarkdown(diff: SnapshotDiffResult): string {
+  const lines: string[] = [];
+  lines.push('### 🔍 BlackBox Snapshot Diff Report\n');
+  lines.push(`* **Base Snapshot (A):** \`${diff.snapshotA.id}\` (${diff.snapshotA.identifier || 'baseline'})`);
+  lines.push(`* **Target Snapshot (B):** \`${diff.snapshotB.id}\` (${diff.snapshotB.identifier || 'baseline'})`);
+  lines.push(`* **Status:** ${diff.identical ? '✅ **Identical (No Differences)**' : '⚠ **Context Drift Detected**'}\n`);
+
+  lines.push('#### Summary of Differences');
+  lines.push(`* **Flags:** ${diff.summary.flagsChanged} changed, ${diff.summary.flagsAdded} added, ${diff.summary.flagsRemoved} removed`);
+  lines.push(`* **Traits:** ${diff.summary.traitsChanged} changed, ${diff.summary.traitsAdded} added, ${diff.summary.traitsRemoved} removed\n`);
+
+  if (diff.rootCauseSuspects.length > 0) {
+    lines.push('#### 🚨 Candidate Root-Cause Suspects');
+    for (const suspect of diff.rootCauseSuspects) {
+      lines.push(`* 👉 **${suspect}**`);
+    }
+    lines.push('');
+  }
+
+  if (diff.flagDiffs.length > 0) {
+    lines.push('#### Feature Flag Delta');
+    lines.push('| Flag Name | State Before | State After | Value Before | Value After | Diff Type |');
+    lines.push('| :--- | :---: | :---: | :---: | :---: | :---: |');
+    for (const f of diff.flagDiffs) {
+      const stateBefore = f.enabledBefore === undefined ? '-' : f.enabledBefore ? '`ENABLED`' : '`DISABLED`';
+      const stateAfter = f.enabledAfter === undefined ? '-' : f.enabledAfter ? '`ENABLED`' : '`DISABLED`';
+      const valBefore = f.valueBefore === undefined ? '-' : `\`${JSON.stringify(f.valueBefore)}\``;
+      const valAfter = f.valueAfter === undefined ? '-' : `\`${JSON.stringify(f.valueAfter)}\``;
+      lines.push(`| \`${f.name}\` | ${stateBefore} | ${stateAfter} | ${valBefore} | ${valAfter} | \`${f.type}\` |`);
+    }
+    lines.push('');
+  }
+
+  if (diff.traitDiffs.length > 0) {
+    lines.push('#### Trait Delta');
+    lines.push('| Trait Key | Value Before | Value After | Diff Type |');
+    lines.push('| :--- | :---: | :---: | :---: |');
+    for (const t of diff.traitDiffs) {
+      const valBefore = t.valueBefore === undefined ? '-' : `\`${JSON.stringify(t.valueBefore)}\``;
+      const valAfter = t.valueAfter === undefined ? '-' : `\`${JSON.stringify(t.valueAfter)}\``;
+      lines.push(`| \`${t.key}\` | ${valBefore} | ${valAfter} | \`${t.type}\` |`);
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}

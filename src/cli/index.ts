@@ -12,7 +12,7 @@ import { ReplayServer } from '../replay/replay-server.js';
 import { ReplayDaemonManager } from '../replay/daemon.js';
 import { MockFlagsmithServer } from '../adapter/mock-flagsmith.js';
 import { Flagsmith } from '@flagsmith/nodejs';
-import { diffSnapshots } from '../investigation/diff.js';
+import { diffSnapshots, formatDiffMarkdown } from '../investigation/diff.js';
 import { runRegressionTest } from '../runner/test-runner.js';
 
 const program = new Command();
@@ -392,6 +392,7 @@ program
   .command('diff <snapshotA> <snapshotB>')
   .description('Compare two snapshots (e.g. Incident vs Baseline) to identify root-cause flag differences')
   .option('--json', 'Output diff result as JSON')
+  .option('--markdown', 'Output diff result as GitHub Flavored Markdown')
   .action((snapAId, snapBId, options) => {
     const config = loadConfig();
     const storage = new SnapshotStorage(config.storageDir);
@@ -411,6 +412,11 @@ program
 
     if (options.json) {
       console.log(JSON.stringify(diff, null, 2));
+      return;
+    }
+
+    if (options.markdown) {
+      console.log(formatDiffMarkdown(diff));
       return;
     }
 
@@ -518,6 +524,17 @@ program
         } else {
           console.log(pc.red(`\n✖ Regression test failed under replayed incident snapshot '${res.snapshot.id}'.\n`));
         }
+
+        if (result.auditSummary.driftedRequests > 0) {
+          console.log(pc.yellow('  Drift Diagnostics:'));
+          for (const entry of result.auditSummary.recentEntries) {
+            if (entry.driftWarning) {
+              console.log(pc.yellow(`    ⚠ [${entry.method} ${entry.path}] ${entry.driftWarning}`));
+            }
+          }
+          console.log('');
+        }
+
         process.exit(result.exitCode || 1);
       } else {
         console.log(pc.green(`\n✔ Regression test successfully verified under replayed incident snapshot '${res.snapshot.id}'!\n`));

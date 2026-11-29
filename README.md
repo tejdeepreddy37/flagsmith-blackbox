@@ -307,6 +307,12 @@ Compares two snapshots (e.g. Baseline vs Incident, or User A vs User B) to ident
 ```bash
 # Compare pre-incident baseline with incident snapshot:
 node dist/cli/index.js diff examples/snapshots/baseline-environment.json examples/snapshots/example-incident.json
+
+# Or generate a GitHub Flavored Markdown table for PR descriptions / post-mortems:
+node dist/cli/index.js diff snap_base snap_incident --markdown
+
+# Or export structured JSON for automation:
+node dist/cli/index.js diff snap_base snap_incident --json
 ```
 
 Output:
@@ -335,6 +341,13 @@ Executes an arbitrary test command against an ephemeral ReplayServer in CI/CD pi
 # Run automated strict regression test against frozen incident state:
 node dist/cli/index.js test examples/snapshots/example-incident.json --strict --run "node your-test.js"
 ```
+
+The runner automatically injects the following environment variables into the child process:
+* `FLAGSMITH_API_URL`: Directs your SDK to the ephemeral collision-free ReplayServer.
+* `FLAGSMITH_ENVIRONMENT_KEY`: Sets `blackbox_replay_key` for SDK initialization.
+* `BLACKBOX_REPLAY_ACTIVE`: Set to `'true'` to let your test harness know it is running in replay mode.
+* `BLACKBOX_SNAPSHOT_ID`: The ID of the loaded snapshot (e.g. `snap_20261129_...`).
+* `BLACKBOX_IDENTITY`: The identity identifier captured in the snapshot (or empty if baseline environment). Dynamic test scripts can read this without hardcoding user identifiers!
 
 ### `blackbox stop`
 Stops any running background BlackBox replay daemon.
@@ -389,7 +402,7 @@ npm test
 Default run (offline, unit and mock suites):
 ```
 ======================================================
-✔ ALL 40 UNIT & MOCK REPLAY TESTS PASSED (3.93s)
+✔ ALL 46 UNIT & MOCK REPLAY TESTS PASSED (4.09s)
 ℹ Real Flagsmith Integration Tests: SKIPPED (No live Flagsmith instance responding at http://localhost:8000/api/v1/)
 ======================================================
 ```
@@ -402,7 +415,7 @@ npm run test:integration
 ```
 ```
 ======================================================
-✔ ALL 40 UNIT & MOCK REPLAY TESTS PASSED (3.96s)
+✔ ALL 46 UNIT & MOCK REPLAY TESTS PASSED (5.22s)
 ✔ Real Flagsmith Integration Tests: 7 PASSED
 ======================================================
 ```
@@ -422,9 +435,31 @@ BlackBox emulates the client-facing Flagsmith v1 REST protocol so official SDKs 
 | `GET /blackbox/audit` | `GET` | ✅ Built-in | Live telemetry endpoint reporting total, matched, and drifted requests |
 | `GET /blackbox/snapshot` | `GET` | ✅ Built-in | Returns the frozen snapshot metadata and evaluation payload |
 | `GET /health` | `GET` | ✅ Built-in | Server liveness probe returning status, PID, and loaded snapshot ID |
+| `POST /api/v1/analytics/flags/` | `POST` | ✅ Supported | SDK flag analytics telemetry is cleanly absorbed with HTTP 200 without context drift |
 | `/api/v1/projects/`, `/organisations/` | Any | ❌ Unsupported | Administrative / dashboard endpoints are not emulated |
-| `POST /api/v1/analytics/flags/` | `POST` | ❌ Unsupported | Telemetry tracking is absorbed or returns 404 (non-blocking in SDKs) |
 | `POST /api/v1/traits/delete` | `POST` | ❌ Unsupported | Identity trait deletion is outside incident replay scope |
+
+---
+
+## 🤖 CI/CD Integration (GitHub Actions)
+
+BlackBox is designed for turnkey CI integration. A sample workflow is included at [`.github/workflows/regression-replay.yml`](.github/workflows/regression-replay.yml):
+
+```yaml
+name: Regression Guard
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm ci && npm run build
+      - name: Strict Feature-Flag Regression Guard
+        run: node dist/cli/index.js test examples/snapshots/example-incident.json --strict -r "npm test"
+```
 
 ---
 
